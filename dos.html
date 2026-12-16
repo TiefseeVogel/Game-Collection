@@ -17,6 +17,11 @@
 .card.sel{transform:translateY(-14px);box-shadow:0 0 0 3px var(--accent)}
 .card.used{opacity:.3}
 .card.hit{box-shadow:0 0 0 4px var(--ok)}
+.card.can{box-shadow:0 0 0 3px var(--accent)}
+.stack{position:relative;padding:0 34px 36px 0;cursor:pointer}
+.stack .ovl{position:absolute;pointer-events:none}
+.stack .ovl0{left:14px;top:26px}
+.stack .ovl1{left:30px;top:40px}
 .hand{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:18px 0 8px}
 .log{color:var(--muted);font-size:.875rem}.log div:last-child{color:var(--ink)}
 #toast{display:none}
@@ -130,7 +135,7 @@ function act(i,m){
   if(m.t==='place'&&G.drawn){if(!placeCard(i,m.i|0))return;if(!p.hand.length)roundEnd(i);else endTurn(i)}
 }
 function mkView(i){return{ph:G.ph,me:i,hand:G.pl[i].hand,pl:G.pl.map(p=>({name:p.name,n:p.hand.length,score:p.score,gone:p.gone,dos:p.dos})),
-  center:G.center,cur:G.cur,drawn:G.drawn,bonus:G.bonus,vuln:G.vuln,log:G.log,win:G.win,over:G.over,code,deck:G.deck.length,
+  center:G.center,cur:G.cur,drawn:G.drawn,bonus:G.bonus,vuln:G.vuln,log:G.log,win:G.win,over:G.over,code,deck:G.deck.length,top:G.disc.length?G.disc[G.disc.length-1]:null,dn:G.disc.length,
   left:G.ph==='end'?G.pl.map(p=>p.hand.length):null}}
 function bcast(){G.pl.forEach((p,i)=>{const v=mkView(i);if(i===0){view=v;render()}else if(p.conn&&p.conn.open)p.conn.send({t:'st',v})});auto()}
 function auto(){
@@ -214,8 +219,9 @@ function render(){
   else status=mt?(v.drawn?'Du hast gezogen – lege Karten an oder lege eine Handkarte in die Mitte.':'Du bist dran: Handkarten wählen, dann auf eine Mittelkarte tippen – oder ziehen.'):`${esc(v.pl[v.cur].name)} ist dran.`;
   A.innerHTML=`<div class="bar"><b class="gametitle">Dos</b><span class="log">Code ${esc(v.code)}</span></div>
   <div class="opps">${v.pl.map((p,i)=>i===v.me?'':`<div class="opp ${v.cur===i&&ph!=='end'?'cur':''}"><b>${esc(p.name)}</b>${p.gone?' (offline)':''}<small>${p.n} Karte${p.n===1?'':'n'} · ${p.score} Pkt.</small>${v.vuln===i?'<small style="color:var(--err)">DOS vergessen!</small>':p.dos&&p.n===2?'<small style="color:var(--ok)">DOS!</small>':''}</div>`).join('')}</div>
-  <div class="center"><div class="card deck" title="Nachziehstapel">${v.deck}</div>
-  ${v.center.map((c,k)=>cardHtml(c,'big'+(hit.includes(k)?' hit':''),`tabindex="0" role="button" onclick="clickCenter(${k})"`)).join('')}</div>
+  <div class="center"><div style="text-align:center"><small class="log">Stapel</small><div class="card deck" title="Nachziehstapel">${v.deck}</div></div>
+  <div style="text-align:center"><small class="log">Ablage (${v.dn})</small>${v.top?cardHtml(v.top,''):'<div class="card deck"></div>'}</div>
+  ${v.center.map((c,k)=>{const m=plan.find(m=>m.t===k);const can=mt&&sel.length&&!m&&match(sel.map(i=>v.hand[i]),c);return `<div class="stack" onclick="clickCenter(${k})">${cardHtml(c,'big'+(m?' hit':can?' can':''))}${m?m.h.map((h,j)=>cardHtml(v.hand[h],'ovl ovl'+j)).join(''):''}</div>`}).join('')}</div>
   <div class="box"><div style="margin-bottom:8px"><b>${status}</b></div>
   <div class="row">
   ${ph==='play'&&mt&&!v.drawn&&!plan.length?`<button class="sec" onclick="send({t:'draw'})">Karte ziehen</button>`:''}
@@ -226,7 +232,7 @@ function render(){
   ${v.vuln>=0&&v.vuln!==v.me?`<button onclick="send({t:'catch'})">Erwischt!</button>`:''}
   ${ph==='end'?(v.me===0?`<button onclick="send({t:'next'})">${v.over?'Neues Spiel':'Nächste Runde'}</button>`:'<span class="log">Warte auf den Host …</span>'):''}
   </div></div>
-  <div class="hand">${v.hand.map((c,i)=>cardHtml(c,usedH.includes(i)?'used':sel.includes(i)?'sel':'',`tabindex="0" role="button" onclick="clickHand(${i})" onkeydown="if(event.key==='Enter')clickHand(${i})"`)).join('')}</div>
+  <div class="hand">${v.hand.map((c,i)=>usedH.includes(i)?'':cardHtml(c,sel.includes(i)?'sel':'',`tabindex="0" role="button" onclick="clickHand(${i})" onkeydown="if(event.key==='Enter')clickHand(${i})"`)).join('')}</div>
   <div class="box"><b>Punkte</b> (Ziel: 200): ${v.pl.map(p=>`${esc(p.name)} ${p.score}`).join(' · ')}</div>
   <div class="box log">${v.log.map(l=>`<div>${esc(l)}</div>`).join('')}</div>`;
 }
