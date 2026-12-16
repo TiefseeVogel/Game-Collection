@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Startseite</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .games { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+  .games li { border-top: 1px solid var(--line); }
+  .games li:first-child { border-top: 0; }
+  .games a {
+    display: block;
+    padding: 14px 18px 14px 16px;
+    color: inherit;
+    text-decoration: none;
+    border-left: 5px solid transparent;
+  }
+  .games a:hover { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .name { display: block; font-size: 1.1rem; font-weight: 600; }
+  .desc { display: block; color: var(--muted); font-size: .95rem; }
+</style>
+</head>
+<body>
+<div class="page" style="--page-w:760px">
+  <h1>Startseite</h1>
+
+  <h2>Spiele</h2>
+  <ul class="games">
+    <li><a href="wizard.html"><span class="name">Wizard</span><span class="desc">Stichspiel für 3 bis 6 Spieler, online</span></a></li>
+    <li><a href="dos.html"><span class="name">Dos</span><span class="desc">Kartenspiel für bis zu 10 Spieler, online</span></a></li>
+    <li><a href="sudoku.html"><span class="name">Sudoku</span><span class="desc">Allein lösen, in drei Schwierigkeitsstufen</span></a></li>
+    <li><a href="multiplayersudoku.html"><span class="name">Multiplayer Sudoku</span><span class="desc">Alle lösen dasselbe Rätsel, wer die meisten Punkte holt, gewinnt</span></a></li>
+    <li><a href="tictactoe.html"><span class="name">Tic Tac Toe</span><span class="desc">Zu zweit, gegen den Computer oder online</span></a></li>
+    <li><a href="menschaergerdichnicht.html"><span class="name">Mensch ärgere dich nicht</span><span class="desc">Brettspiel für 2 bis 4 Spieler, online</span></a></li>
+  </ul>
+</div>
+</body>
+</html>
