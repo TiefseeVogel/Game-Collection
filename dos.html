@@ -4,134 +4,157 @@
 <link rel="stylesheet" href="style.css">
 <style>
 .page{--page-w:980px}
-.row{margin:0}
 .opps{display:flex;gap:8px;flex-wrap:wrap}
 .opp{background:var(--panel);border:2px solid var(--line);border-radius:var(--r);padding:8px 12px;min-width:120px}
 .opp.cur{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .opp small{color:var(--muted);display:block}
-.table{display:flex;gap:28px;justify-content:center;align-items:center;padding:22px 0}
-.card{width:68px;height:100px;border-radius:8px;border:3px solid #fff;box-shadow:0 0 0 1px var(--line-strong);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:#fff;text-shadow:0 1px 2px #0006;cursor:default;flex:0 0 auto;user-select:none}
+.center{display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;padding:20px 0}
+.card{width:64px;height:94px;border-radius:8px;border:3px solid #fff;box-shadow:0 0 0 1px var(--line-strong);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:#fff;text-shadow:0 1px 2px #0006;flex:0 0 auto;user-select:none;position:relative;cursor:pointer;transition:transform .12s}
+.card small{position:absolute;bottom:2px;font-size:10px;font-weight:600;text-shadow:none}
 .card.c-y{color:var(--accent-ink);text-shadow:none}
-.card.back{background:#17212b;color:var(--accent);font-size:18px;cursor:pointer}
-.card.big{width:86px;height:126px;font-size:36px}
-.hand{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:8px 0}
-.hand .card{cursor:pointer;transition:transform .12s}
-.hand .card.ok{transform:translateY(-10px);box-shadow:0 0 0 3px var(--accent)}
-.hand .card.no{opacity:.55;cursor:default}
+.card.deck{background:#17212b;color:var(--accent);font-size:18px;cursor:default}
+.card.big{width:78px;height:114px;font-size:34px}
+.card.sel{transform:translateY(-14px);box-shadow:0 0 0 3px var(--accent)}
+.card.used{opacity:.3}
+.card.hit{box-shadow:0 0 0 4px var(--ok)}
+.hand{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:18px 0 8px}
 .log{color:var(--muted);font-size:.875rem}.log div:last-child{color:var(--ink)}
-.pick button{width:64px;height:48px;border:3px solid var(--panel)}
 #toast{display:none}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .gametitle{font-size:1.4rem;font-weight:700;border-bottom:4px solid var(--accent)}
 .code.inline{display:inline-block;font-size:2rem;padding-right:.25em}
-@media(max-width:560px){.card{width:54px;height:80px;font-size:22px}.card.big{width:70px;height:104px}}
+details{font-size:.9rem;color:var(--muted)}
+@media(max-width:560px){.card{width:50px;height:76px;font-size:22px}.card.big{width:60px;height:90px}}
 </style></head><body>
 <div class="page wide"><a class="backlink" href="index.html">← Startseite</a>
 <div id="app"></div></div><div id="toast"></div>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const CL={r:'#d8372f',y:'#f2b705',g:'#2e9e57',b:'#2468c4',k:'#17212b'};
 const CN={r:'Rot',y:'Gelb',g:'Grün',b:'Blau'};
-const LBL=v=>({S:'⊘',R:'⇄',D:'+2',W:'★',F:'+4'}[v]||v);
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',3500)};
-let peer,conn,role,code='',G=null,view=null,myName=localStorage.getItem('unoName')||'',pickIdx=null;
+let peer,conn,role,code='',G=null,view=null,myName=localStorage.getItem('dosName')||'',sel=[],plan=[];
 
-/* ---------- Host: Spiellogik (offizielle UNO-Regeln) ---------- */
+/* ---------- Regeln (Host und Client) ----------
+   Karte: {c:'r|y|g|b|k', v:'1'..'10' | '#' (Joker-Zahl) | 'D' (Joker 2)} */
+const RNG=[1,2,3,4,5,6,7,8,9,10];
+const vals=c=>c.v==='D'?[2]:c.v==='#'?RNG:[+c.v];
+const cols=c=>c.v==='D'?['r','y','g','b']:[c.c];
+const pts=c=>c.v==='D'?20:c.v==='#'?40:+c.v;
+const sd=c=>c.v==='D'?'Joker 2':CN[c.c]+' '+c.v;
+function match(cs,t){
+  const tv=vals(t),tc=cols(t);let ok=false;
+  if(cs.length===1)ok=vals(cs[0]).some(x=>tv.includes(x));
+  else if(cs.length===2)ok=vals(cs[0]).some(x=>vals(cs[1]).some(y=>tv.includes(x+y)));
+  if(!ok)return null;
+  return{col:cols(cs[0]).some(k=>tc.includes(k)&&cs.every(c=>cols(c).includes(k)))};
+}
+
+/* ---------- Host: Spiellogik ---------- */
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
-function newDeck(){const d=[];for(const c of 'rygb'){d.push({c,v:'0'});for(const v of [...'123456789','S','R','D'])d.push({c,v},{c,v})}
-  for(let i=0;i<4;i++)d.push({c:'k',v:'W'},{c:'k',v:'F'});return shuffle(d)}
-function hostInit(){G={ph:'lobby',pl:[{name:myName,hand:[],score:0,conn:null,uno:false,gone:false}],deck:[],disc:[],cur:0,dir:1,col:'r',drawn:null,pend:null,vuln:-1,log:[],dealer:-1,rnd:0,win:-1,over:false}}
+function newDeck(){const d=[];
+  for(const c of 'rygb'){for(const v of ['1','3','4','5'])for(let k=0;k<3;k++)d.push({c,v});
+    for(const v of ['6','7','8','9','10'])for(let k=0;k<2;k++)d.push({c,v});d.push({c,v:'#'},{c,v:'#'})}
+  for(let k=0;k<12;k++)d.push({c:'k',v:'D'});return shuffle(d)}
+function hostInit(){G={ph:'lobby',pl:[{name:myName,hand:[],score:0,conn:null,dos:false,gone:false}],deck:[],disc:[],center:[],cur:0,drawn:false,bonus:0,vuln:-1,log:[],dealer:0,rnd:0,win:-1,over:false}}
 const n=()=>G.pl.length;
-const nx=(i,s=1)=>((i+G.dir*s)%n()+n())%n();
+const nx=i=>(i+1)%n();
 const lg=m=>{G.log.push(m);if(G.log.length>8)G.log.shift()};
-const topCard=()=>G.disc[G.disc.length-1];
-const ok=c=>c.c==='k'||c.c===G.col||c.v===topCard().v;
-function drw(i,k){const p=G.pl[i];for(let j=0;j<k;j++){if(!G.deck.length){const t=G.disc.pop();G.deck=shuffle(G.disc);G.disc=[t];if(!G.deck.length)break}p.hand.push(G.deck.pop())}p.uno=false}
-function desc(c){return c.c==='k'?(c.v==='W'?'Farbwahlkarte':'Farbwahl +4'):CN[c.c]+' '+({S:'Aussetzen',R:'Richtungswechsel',D:'+2'}[c.v]||c.v)}
+function take(){if(!G.deck.length&&G.disc.length){G.deck=shuffle(G.disc);G.disc=[]}return G.deck.pop()}
+function drw(i,k){const p=G.pl[i];for(let j=0;j<k;j++){const c=take();if(!c)break;p.hand.push(c)}p.dos=false}
+function refill(){while(G.center.length<2){const c=take();if(!c)break;G.center.push(c)}}
 function startRound(){
-  if(G.over){G.pl.forEach(p=>p.score=0);G.over=false;G.rnd=0;G.dealer=-1}
-  G.rnd++;G.deck=newDeck();G.disc=[];G.dir=1;G.drawn=null;G.pend=null;G.vuln=-1;G.win=-1;G.dealer=(G.dealer+1)%n();
-  G.pl.forEach(p=>{p.hand=[];p.uno=false});for(let k=0;k<7;k++)G.pl.forEach((p,i)=>drw(i,1));
-  let c;do{c=G.deck.pop();if(c.v==='F')G.deck.unshift(c)}while(c.v==='F');
-  G.disc.push(c);G.col=c.c;const f=nx(G.dealer);G.cur=f;G.ph='play';
-  lg('Runde '+G.rnd+' – '+G.pl[G.dealer].name+' gibt, Startkarte: '+desc(c));
-  if(c.v==='S'){lg(G.pl[f].name+' setzt aus');G.cur=nx(f)}
-  else if(c.v==='R'){G.dir=-1;G.cur=G.dealer}
-  else if(c.v==='D'){drw(f,2);lg(G.pl[f].name+' zieht 2 und setzt aus');G.cur=nx(f)}
-  else if(c.v==='W'){G.ph='pick'}
+  if(G.over){G.pl.forEach(p=>p.score=0);G.over=false;G.rnd=0}
+  if(!G.rnd)G.dealer=Math.random()*n()|0;
+  G.rnd++;G.deck=newDeck();G.disc=[];G.center=[];G.drawn=false;G.bonus=0;G.vuln=-1;G.win=-1;
+  G.pl.forEach(p=>{p.hand=[];p.dos=false});
+  for(let k=0;k<7;k++)G.pl.forEach((p,i)=>drw(i,1));
+  refill();G.cur=nx(G.dealer);G.ph='play';
+  lg('Runde '+G.rnd+' – '+G.pl[G.dealer].name+' gibt, '+G.pl[G.cur].name+' beginnt');
 }
-function roundEnd(i,c){
-  if(c.v==='D'){drw(nx(i),2)}else if(c.v==='F'){drw(nx(i),4)}
-  let pts=0;G.pl.forEach((p,j)=>{if(j!==i)p.hand.forEach(h=>pts+=h.c==='k'?50:'SRD'.includes(h.v)?20:+h.v)});
-  G.pl[i].score+=pts;G.ph='end';G.win=i;G.over=G.pl[i].score>=500;G.vuln=-1;
-  lg(G.pl[i].name+' gewinnt die Runde (+'+pts+' Punkte)'+(G.over?' und das Spiel!':''));
+function endTurn(i){
+  G.drawn=false;G.bonus=0;G.vuln=-1;
+  if(G.pl[i].hand.length===2&&!G.pl[i].dos)G.vuln=i;
+  G.pl.forEach(p=>{if(p.hand.length!==2)p.dos=false});
+  G.ph='play';G.cur=nx(i);
 }
+function roundEnd(i){
+  let s=0;G.pl.forEach((p,j)=>{if(j!==i)p.hand.forEach(c=>s+=pts(c))});
+  G.pl[i].score+=s;G.ph='end';G.win=i;G.over=G.pl[i].score>=200;G.vuln=-1;G.drawn=false;
+  lg(G.pl[i].name+' wird alle Karten los (+'+s+' Punkte)'+(G.over?' und gewinnt das Spiel!':''));
+}
+function applyPlay(i,plan){
+  const p=G.pl[i];
+  if(!Array.isArray(plan)||!plan.length||plan.length>G.center.length)return;
+  const hs=new Set(),ts=new Set();let bonus=0,dbl=0;const txt=[];
+  for(const m of plan){
+    if(!m||!Array.isArray(m.h)||m.h.length<1||m.h.length>2)return;
+    const ti=m.t|0,t=G.center[ti];if(!t||ts.has(ti))return;ts.add(ti);
+    const cs=[];
+    for(const x of m.h){const h=x|0,c=p.hand[h];if(!c||hs.has(h))return;hs.add(h);cs.push(c)}
+    const r=match(cs,t);if(!r)return;
+    if(r.col){bonus++;if(cs.length===2)dbl++}
+    txt.push(cs.map(sd).join(' + ')+' auf '+sd(t)+(r.col?(cs.length===2?' (Doppel-Farbbonus)':' (Farbbonus)'):''));
+  }
+  const played=[...hs].map(h=>p.hand[h]),matched=[...ts].map(t=>G.center[t]);
+  p.hand=p.hand.filter((_,h)=>!hs.has(h));
+  G.center=G.center.filter((_,t)=>!ts.has(t));
+  G.disc.push(...played,...matched);
+  lg(p.name+': '+txt.join('; '));
+  refill();
+  for(let k=0;k<dbl;k++)G.pl.forEach((q,j)=>{if(j!==i)drw(j,1)});
+  p.dos=false;
+  if(!p.hand.length){roundEnd(i);return}
+  if(bonus){G.ph='bonus';G.bonus=bonus}else endTurn(i);
+}
+function placeCard(i,h){
+  const p=G.pl[i],c=p.hand[h];if(!c)return false;
+  p.hand.splice(h,1);G.center.push(c);lg(p.name+' legt '+sd(c)+' in die Mitte');return true}
 function act(i,m){
-  const p=G.pl[i];if(!p)return;
+  const p=G.pl[i];if(!p||!m)return;
   if(m.t==='start'){if(i===0&&G.ph==='lobby'&&n()>=2)startRound();return}
-  if(m.t==='next'){if(i===0&&G.ph==='end')startRound();return}
+  if(m.t==='next'){if(i===0&&G.ph==='end'){G.dealer=G.over?0:G.win;startRound()}return}
   if(G.ph==='lobby')return;
   if(m.t==='catch'){if(G.vuln>=0&&G.vuln!==i&&G.ph!=='end'){lg(p.name+' erwischt '+G.pl[G.vuln].name+': +2 Karten');drw(G.vuln,2);G.vuln=-1}return}
-  if(m.t==='uno'){if(p.hand.length<=2&&G.ph!=='end'){p.uno=true;lg(p.name+' ruft UNO!')}return}
-  if(G.ph==='pick'&&i===G.cur&&m.t==='color'&&CN[m.c]){G.col=m.c;G.ph='play';lg(p.name+' wählt '+CN[m.c]);return}
-  if(G.ph==='chal'&&i===G.pend.to){
-    const q=G.pend,f=q.from;
-    if(m.t==='accept'){G.pend=null;drw(i,4);lg(p.name+' zieht 4 und setzt aus');G.cur=nx(i);G.ph='play'}
-    else if(m.t==='chal'){G.pend=null;
-      if(q.had){lg('Anfechtung erfolgreich! '+G.pl[f].name+' hatte die Farbe und zieht 4');drw(f,4);G.cur=i}
-      else{lg('Anfechtung falsch! '+p.name+' zieht 6 und setzt aus');drw(i,6);G.cur=nx(i)}
-      G.ph='play'}
+  if(m.t==='dos'){if(p.hand.length===2&&G.ph!=='end'){p.dos=true;if(G.vuln===i)G.vuln=-1;lg(p.name+' ruft DOS!')}return}
+  if(i!==G.cur)return;
+  if(G.ph==='bonus'){
+    if(m.t==='skip')endTurn(i);
+    else if(m.t==='place'){if(!placeCard(i,m.i|0))return;if(!p.hand.length)roundEnd(i);else if(--G.bonus<=0)endTurn(i)}
     return}
-  if(G.ph!=='play'||i!==G.cur)return;
-  if(m.t==='draw'&&G.drawn===null){G.vuln=-1;drw(i,1);const c=p.hand[p.hand.length-1];
-    if(!c){G.cur=nx(i);return}
-    lg(p.name+' zieht eine Karte');
-    if(ok(c))G.drawn=p.hand.length-1;else G.cur=nx(i);return}
-  if(m.t==='pass'&&G.drawn!==null){G.vuln=-1;G.drawn=null;lg(p.name+' legt nicht an');G.cur=nx(i);return}
-  if(m.t==='play'){
-    G.vuln=-1;const c=p.hand[m.i];if(!c)return;
-    if(G.drawn!==null&&m.i!==G.drawn)return;
-    if(!ok(c)||(c.c==='k'&&!CN[m.c]))return;
-    const prev=G.col;p.hand.splice(m.i,1);G.drawn=null;G.disc.push(c);G.col=c.c==='k'?m.c:c.c;
-    lg(p.name+' legt '+desc(c)+(c.c==='k'?' → '+CN[G.col]:''));
-    if(!p.hand.length){roundEnd(i,c);return}
-    if(p.hand.length===1&&!p.uno){G.vuln=i}
-    p.uno=p.hand.length===1&&p.uno;
-    const t=nx(i);
-    if(c.v==='S'){lg(G.pl[t].name+' setzt aus');G.cur=nx(i,2)}
-    else if(c.v==='R'){G.dir*=-1;G.cur=n()===2?i:nx(i)}
-    else if(c.v==='D'){drw(t,2);lg(G.pl[t].name+' zieht 2 und setzt aus');G.cur=nx(i,2)}
-    else if(c.v==='F'){G.pend={from:i,to:t,had:p.hand.some(h=>h.c===prev)};G.ph='chal';G.cur=t}
-    else G.cur=t;
-  }
+  if(G.ph!=='play')return;
+  if(m.t==='draw'&&!G.drawn){drw(i,1);G.drawn=true;lg(p.name+' zieht eine Karte');return}
+  if(m.t==='play'){applyPlay(i,m.plan);return}
+  if(m.t==='place'&&G.drawn){if(!placeCard(i,m.i|0))return;if(!p.hand.length)roundEnd(i);else endTurn(i)}
 }
-function mkView(i){return{ph:G.ph,me:i,hand:G.pl[i].hand,pl:G.pl.map(p=>({name:p.name,n:p.hand.length,score:p.score,gone:p.gone,uno:p.uno})),
-  top:G.disc.length?topCard():null,col:G.col,cur:G.cur,dir:G.dir,drawn:G.drawn,pend:G.pend&&{from:G.pend.from,to:G.pend.to},vuln:G.vuln,log:G.log,win:G.win,over:G.over,code,deck:G.deck.length}}
+function mkView(i){return{ph:G.ph,me:i,hand:G.pl[i].hand,pl:G.pl.map(p=>({name:p.name,n:p.hand.length,score:p.score,gone:p.gone,dos:p.dos})),
+  center:G.center,cur:G.cur,drawn:G.drawn,bonus:G.bonus,vuln:G.vuln,log:G.log,win:G.win,over:G.over,code,deck:G.deck.length,
+  left:G.ph==='end'?G.pl.map(p=>p.hand.length):null}}
 function bcast(){G.pl.forEach((p,i)=>{const v=mkView(i);if(i===0){view=v;render()}else if(p.conn&&p.conn.open)p.conn.send({t:'st',v})});auto()}
 function auto(){
   if(G.ph==='lobby'||G.ph==='end')return;const p=G.pl[G.cur];if(!p||!p.gone)return;
-  setTimeout(()=>{if(G.pl[G.cur]!==p||!p.gone)return;
-    if(G.ph==='chal')act(G.cur,{t:'accept'});else if(G.ph==='pick')act(G.cur,{t:'color',c:'r'});
-    else act(G.cur,G.drawn===null?{t:'draw'}:{t:'pass'});bcast()},900)}
+  setTimeout(()=>{if(G.pl[G.cur]!==p||!p.gone||G.ph==='end'||G.ph==='lobby')return;
+    if(G.ph==='bonus')act(G.cur,{t:'skip'});else if(!G.drawn)act(G.cur,{t:'draw'});else act(G.cur,{t:'place',i:0});bcast()},900)}
 
 /* ---------- Netzwerk ---------- */
 function hostStart(){
-  myName=$('#name').value.trim()||'Spieler';localStorage.setItem('unoName',myName);role='host';
+  myName=$('#name').value.trim()||'Spieler';localStorage.setItem('dosName',myName);role='host';
   code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
-  if(peer)peer.destroy();peer=new Peer('uno-'+code);
+  if(peer)peer.destroy();peer=new Peer('dos-'+code);
   peer.on('error',e=>{if(e.type==='unavailable-id')hostStart();else toast('Fehler: '+e.type)});
   peer.on('open',()=>{hostInit();bcast()});
   peer.on('connection',c=>{c.on('data',d=>onMsg(c,d));c.on('close',()=>onGone(c))});
 }
 function onMsg(c,d){
+  if(!d||typeof d!=='object')return;
   if(d.t==='join'){
     const nm=String(d.name||'Spieler').slice(0,16);
     if(G.ph==='lobby'){
-      if(n()>=10){c.send({t:'err',m:'Das Spiel ist voll (max. 10).'});return}
+      if(n()>=4){c.send({t:'err',m:'Das Spiel ist voll (max. 4).'});return}
       let name=nm,k=2;while(G.pl.some(p=>p.name===name))name=nm+' ('+k++ +')';
-      G.pl.push({name,hand:[],score:0,conn:c,uno:false,gone:false})}
+      G.pl.push({name,hand:[],score:0,conn:c,dos:false,gone:false})}
     else{const p=G.pl.find(p=>p.gone&&p.name===nm);
       if(!p){c.send({t:'err',m:'Das Spiel läuft bereits. Zum Wiedereinstieg denselben Namen nutzen.'});return}
       p.conn=c;p.gone=false;lg(p.name+' ist zurück')}
@@ -140,58 +163,71 @@ function onMsg(c,d){
 function onGone(c){const i=G.pl.findIndex(p=>p.conn===c);if(i<0)return;
   if(G.ph==='lobby')G.pl.splice(i,1);else{G.pl[i].gone=true;lg(G.pl[i].name+' hat die Verbindung verloren')}bcast()}
 function joinStart(){
-  myName=$('#name').value.trim()||'Spieler';localStorage.setItem('unoName',myName);role='client';
+  myName=$('#name').value.trim()||'Spieler';localStorage.setItem('dosName',myName);role='client';
   code=$('#code').value.toUpperCase().trim();if(code.length!==4){toast('Bitte den 4-stelligen Code eingeben.');return}
   if(peer)peer.destroy();peer=new Peer();
   peer.on('error',e=>toast(e.type==='peer-unavailable'?'Kein Spiel mit diesem Code gefunden.':'Fehler: '+e.type));
-  peer.on('open',()=>{conn=peer.connect('uno-'+code,{reliable:true});
+  peer.on('open',()=>{conn=peer.connect('dos-'+code,{reliable:true});
     conn.on('open',()=>conn.send({t:'join',name:myName}));
     conn.on('data',d=>{if(d.t==='st'){view=d.v;render()}else if(d.t==='err')toast(d.m)});
     conn.on('close',()=>{toast('Verbindung zum Host verloren');view=null;render()})});
 }
 const send=m=>{if(role==='host'){act(0,m);bcast()}else if(conn&&conn.open)conn.send(m)};
 
+/* ---------- Eingaben ---------- */
+const used=()=>plan.flatMap(m=>m.h);
+const myTurn=()=>view.ph==='play'&&view.cur===view.me;
+function clickHand(i){const v=view;
+  if(v.ph==='bonus'&&v.cur===v.me){send({t:'place',i});return}
+  if(!myTurn()||used().includes(i))return;
+  const k=sel.indexOf(i);if(k>=0)sel.splice(k,1);else{if(sel.length>=2)sel.shift();sel.push(i)}render()}
+function clickCenter(k){const v=view;if(!myTurn())return;
+  const e=plan.findIndex(m=>m.t===k);if(e>=0){plan.splice(e,1);render();return}
+  if(!sel.length){toast('Wähle zuerst 1–2 Handkarten.');return}
+  if(!match(sel.map(i=>v.hand[i]),v.center[k])){toast('Das passt nicht.');return}
+  plan.push({t:k,h:sel.slice()});sel=[];render()}
+function confirmPlan(){const p=plan;plan=[];sel=[];send({t:'play',plan:p})}
+function resetPlan(){plan=[];sel=[];render()}
+function placeSel(){if(sel.length!==1){toast('Wähle genau eine Handkarte.');return}const i=sel[0];sel=[];send({t:'place',i})}
+
 /* ---------- Oberfläche ---------- */
-const cardHtml=(c,extra='',attr='')=>`<div class="card c-${c.c} ${extra}" style="background:${CL[c.c]}" ${attr}>${LBL(c.v)}</div>`;
-function clickCard(i){
-  const v=view,c=v.hand[i];if(v.ph!=='play'||v.cur!==v.me||(v.drawn!==null&&v.drawn!==i))return;
-  if(!(c.c==='k'||c.c===v.col||c.v===v.top.v))return;
-  if(c.c==='k'){pickIdx=i;render()}else send({t:'play',i})}
-function pickColor(c){const i=pickIdx;pickIdx=null;send({t:'play',i,c})}
+const cardHtml=(c,extra='',attr='')=>`<div class="card c-${c.c} ${extra}" style="background:${CL[c.c]}" ${attr}>${c.v==='D'?'2':c.v}${c.v==='D'?'<small>Joker</small>':c.v==='#'?'<small>Joker</small>':''}</div>`;
 function render(){
   const A=$('#app');
   if(!view){A.innerHTML=`<h1>Dos</h1><div class="box"><p>Dein Name</p><input id="name" maxlength="16" value="${esc(myName)}" placeholder="Name">
   <div class="row" style="margin-top:14px"><button onclick="hostStart()">Neues Spiel eröffnen</button></div></div>
-  <div class="box"><p>Du hast einen Code bekommen?</p><div class="row"><input id="code" maxlength="4" size="6" placeholder="CODE" style="text-transform:uppercase" value="${esc((location.hash||'').slice(1,5))}"><button onclick="joinStart()">Beitreten</button></div></div>`;return}
+  <div class="box"><p>Du hast einen Code bekommen?</p><div class="row"><input id="code" maxlength="4" size="6" placeholder="CODE" style="text-transform:uppercase" value="${esc((location.hash||'').slice(1,5))}"><button onclick="joinStart()">Beitreten</button></div></div>
+  <div class="box"><details><summary>Kurzregeln</summary><p>2–4 Spieler, je 7 Karten, 2 Karten liegen offen in der Mitte. Wer dran ist, legt Karten an die Mitte an – eine Karte mit gleicher Zahl oder zwei Karten, deren Summe die Zahl ergibt (Farbe egal) – oder zieht eine Karte. Man darf an jede Mittelkarte einmal anlegen.</p><p>Farbbonus: Passt auch die Farbe, darfst du eine Handkarte in die Mitte legen. Bei zwei Karten in der Farbe ziehen zusätzlich alle anderen eine Karte. Wer nach dem Ziehen nichts anlegen kann, legt eine Karte in die Mitte.</p><p>Joker 2 zählt als 2 in jeder Farbe, Joker # als beliebige Zahl 1–10 in seiner Farbe. Hast du genau zwei Karten, musst du „DOS!“ rufen. Wer zuerst keine Karten mehr hat, bekommt die Kartenpunkte der anderen (Zahl, Joker 2 = 20, Joker # = 40). Wer zuerst 200 Punkte hat, gewinnt.</p></details></div>`;return}
   const v=view,me=v.pl[v.me];
   if(v.ph==='lobby'){
     A.innerHTML=`<h1>Dos</h1><div class="box"><p>Code zum Beitreten: <b class="code inline">${esc(v.code)}</b></p>
     <p class="log">Link zum Teilen: <span id="lnk"></span></p>
-    <p>Spieler (${v.pl.length}/10):</p><div class="opps">${v.pl.map(p=>`<div class="opp">${esc(p.name)}</div>`).join('')}</div>
+    <p>Spieler (${v.pl.length}/4):</p><div class="opps">${v.pl.map(p=>`<div class="opp">${esc(p.name)}</div>`).join('')}</div>
     <div class="row" style="margin-top:14px">${v.me===0?`<button onclick="send({t:'start'})" ${v.pl.length<2?'disabled':''}>Spiel starten</button>`:'<span class="log">Warte auf den Host …</span>'}</div></div>`;
     $('#lnk').textContent=location.href.split('#')[0]+'#'+v.code;return}
-  const myTurn=v.cur===v.me,ph=v.ph;
-  let status='';
+  const mt=myTurn();
+  if(!mt){sel=[];plan=[]}
+  const ph=v.ph,usedH=used(),hit=plan.map(m=>m.t);
+  let status;
   if(ph==='end')status=`${esc(v.pl[v.win].name)} gewinnt die Runde.`+(v.over?' Das Spiel ist entschieden!':'');
-  else if(ph==='chal')status=v.pend.to===v.me?`${esc(v.pl[v.pend.from].name)} legt +4. Anfechten oder 4 Karten ziehen?`:`${esc(v.pl[v.pend.to].name)} entscheidet über das +4 …`;
-  else if(ph==='pick')status=myTurn?'Wähle die Startfarbe.':`${esc(v.pl[v.cur].name)} wählt die Startfarbe …`;
-  else status=myTurn?(v.drawn!==null?'Du hast gezogen – lege die Karte oder passe.':'Du bist dran.'):`${esc(v.pl[v.cur].name)} ist dran.`;
-  const picker=(pickIdx!==null||(ph==='pick'&&myTurn))?`<div class="box pick row">Farbe wählen: ${Object.keys(CN).map(c=>`<button style="background:${CL[c]}" aria-label="${CN[c]}" onclick="${pickIdx!==null?`pickColor('${c}')`:`send({t:'color',c:'${c}'})`}"></button>`).join('')}</div>`:'';
-  A.innerHTML=`<div class="bar"><b class="gametitle">Dos</b><span class="log">Code ${esc(v.code)} · Richtung ${v.dir>0?'→':'←'}</span></div>
-  <div class="opps">${v.pl.map((p,i)=>i===v.me?'':`<div class="opp ${v.cur===i&&ph!=='end'?'cur':''}"><b>${esc(p.name)}</b>${p.gone?' (offline)':''}<small>${p.n} Karte${p.n===1?'':'n'} · ${p.score} Pkt.</small>${v.vuln===i?'<small style="color:var(--red)">UNO vergessen!</small>':p.uno&&p.n===1?'<small style="color:var(--y)">UNO!</small>':''}</div>`).join('')}</div>
-  <div class="table"><div class="card back" ${ph==='play'&&myTurn&&v.drawn===null?'tabindex="0" role="button" onclick="send({t:\'draw\'})" title="Karte ziehen"':''}>${v.deck}</div>
-  ${v.top?cardHtml(v.top,'big'):''}<div><span class="dot" style="background:${CL[v.col]}"></span> ${CN[v.col]}</div></div>
+  else if(ph==='bonus')status=v.cur===v.me?`Farbbonus: Lege ${v.bonus} Karte${v.bonus===1?'':'n'} aus deiner Hand in die Mitte (oder verzichte).`:`${esc(v.pl[v.cur].name)} legt Bonuskarten in die Mitte …`;
+  else status=mt?(v.drawn?'Du hast gezogen – lege Karten an oder lege eine Handkarte in die Mitte.':'Du bist dran: Handkarten wählen, dann auf eine Mittelkarte tippen – oder ziehen.'):`${esc(v.pl[v.cur].name)} ist dran.`;
+  A.innerHTML=`<div class="bar"><b class="gametitle">Dos</b><span class="log">Code ${esc(v.code)}</span></div>
+  <div class="opps">${v.pl.map((p,i)=>i===v.me?'':`<div class="opp ${v.cur===i&&ph!=='end'?'cur':''}"><b>${esc(p.name)}</b>${p.gone?' (offline)':''}<small>${p.n} Karte${p.n===1?'':'n'} · ${p.score} Pkt.</small>${v.vuln===i?'<small style="color:var(--err)">DOS vergessen!</small>':p.dos&&p.n===2?'<small style="color:var(--ok)">DOS!</small>':''}</div>`).join('')}</div>
+  <div class="center"><div class="card deck" title="Nachziehstapel">${v.deck}</div>
+  ${v.center.map((c,k)=>cardHtml(c,'big'+(hit.includes(k)?' hit':''),`tabindex="0" role="button" onclick="clickCenter(${k})"`)).join('')}</div>
   <div class="box"><div style="margin-bottom:8px"><b>${status}</b></div>
   <div class="row">
-  ${ph==='chal'&&v.pend.to===v.me?`<button onclick="send({t:'chal'})">Anfechten</button><button class="sec" onclick="send({t:'accept'})">4 ziehen</button>`:''}
-  ${ph==='play'&&myTurn&&v.drawn!==null?`<button class="sec" onclick="send({t:'pass'})">Passen</button>`:''}
-  ${ph!=='end'&&v.hand.length<=2?`<button onclick="send({t:'uno'})" ${me.uno?'disabled':''}>UNO!</button>`:''}
+  ${ph==='play'&&mt&&!v.drawn&&!plan.length?`<button class="sec" onclick="send({t:'draw'})">Karte ziehen</button>`:''}
+  ${ph==='play'&&mt&&plan.length?`<button onclick="confirmPlan()">Zug bestätigen (${plan.length})</button><button class="sec" onclick="resetPlan()">Zurücksetzen</button>`:''}
+  ${ph==='play'&&mt&&v.drawn&&!plan.length?`<button onclick="placeSel()">Gewählte Karte in die Mitte legen</button>`:''}
+  ${ph==='bonus'&&v.cur===v.me?`<button class="sec" onclick="send({t:'skip'})">Verzichten</button>`:''}
+  ${ph!=='end'&&v.hand.length===2?`<button onclick="send({t:'dos'})" ${me.dos?'disabled':''}>DOS!</button>`:''}
   ${v.vuln>=0&&v.vuln!==v.me?`<button onclick="send({t:'catch'})">Erwischt!</button>`:''}
   ${ph==='end'?(v.me===0?`<button onclick="send({t:'next'})">${v.over?'Neues Spiel':'Nächste Runde'}</button>`:'<span class="log">Warte auf den Host …</span>'):''}
-  </div></div>${picker}
-  <div class="hand">${v.hand.map((c,i)=>{const can=ph==='play'&&myTurn&&(v.drawn===null||v.drawn===i)&&(c.c==='k'||c.c===v.col||c.v===v.top.v);
-    return cardHtml(c,can?'ok':'no',`tabindex="0" role="button" onclick="clickCard(${i})" onkeydown="if(event.key==='Enter')clickCard(${i})"`)}).join('')}</div>
-  <div class="box"><b>Punkte</b> (Ziel: 500): ${v.pl.map(p=>`${esc(p.name)} ${p.score}`).join(' · ')}</div>
+  </div></div>
+  <div class="hand">${v.hand.map((c,i)=>cardHtml(c,usedH.includes(i)?'used':sel.includes(i)?'sel':'',`tabindex="0" role="button" onclick="clickHand(${i})" onkeydown="if(event.key==='Enter')clickHand(${i})"`)).join('')}</div>
+  <div class="box"><b>Punkte</b> (Ziel: 200): ${v.pl.map(p=>`${esc(p.name)} ${p.score}`).join(' · ')}</div>
   <div class="box log">${v.log.map(l=>`<div>${esc(l)}</div>`).join('')}</div>`;
 }
 render();
