@@ -12,6 +12,9 @@
 .table{display:flex;gap:28px;justify-content:center;align-items:center;padding:22px 0;border-radius:var(--r)}
 .table.dk{background:#0b0f14;color:#e6ebf0}
 .card{width:68px;height:100px;border-radius:8px;border:3px solid #fff;box-shadow:0 0 0 1px var(--line-strong);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:#fff;text-shadow:0 1px 2px #0008;cursor:default;flex:0 0 auto;user-select:none}
+.card{flex-direction:column;gap:3px}
+.card svg{width:58%;height:auto;display:block}
+.card small{font-size:.55rem;font-weight:800;letter-spacing:.06em;line-height:1}
 .card.dk{border-color:#0b0f14;box-shadow:0 0 0 1px #8a97a4}
 .card.c-y{color:var(--accent-ink);text-shadow:none}
 .card.back{background:#17212b;color:var(--accent);font-size:18px;cursor:pointer}
@@ -120,7 +123,7 @@ function act(i,m){
     p.uno=p.hand.length===1&&p.uno;
     const t=nx(i);
     if(f.v==='S'){if(ps==='l'){lg(G.pl[t].name+' setzt aus');G.cur=nx(i,2)}else{lg('Alle anderen setzen aus');G.cur=i}}
-    else if(f.v==='R'){G.dir*=-1;G.cur=n()===2?i:nx(i)}
+    else if(f.v==='R'){G.dir*=-1;lg('Richtungswechsel: es geht jetzt '+(G.dir>0?'vorwärts':'rückwärts')+' weiter');G.cur=n()===2?i:nx(i)}
     else if(f.v==='D'){drw(t,ps==='l'?1:5);lg(G.pl[t].name+' zieht '+(ps==='l'?1:5)+' und setzt aus');G.cur=nx(i,2)}
     else if(f.v==='X'){G.pend={from:i,to:t,had};G.ph='chal';G.cur=t}
     else G.cur=t;
@@ -141,7 +144,8 @@ function hostStart(){
   code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
   if(peer)peer.destroy();peer=new Peer('unoflip-'+code);
   peer.on('error',e=>{if(e.type==='unavailable-id')hostStart();else toast('Fehler: '+e.type)});
-  peer.on('open',()=>{hostInit();bcast()});
+  peer.on('open',()=>{if(!G)hostInit();bcast()});
+  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
   peer.on('connection',c=>{c.on('data',d=>onMsg(c,d));c.on('close',()=>onGone(c))});
 }
 function onMsg(c,d){
@@ -163,17 +167,26 @@ function joinStart(){
   myName=$('#name').value.trim()||'Spieler';localStorage.setItem('flipName',myName);role='client';
   code=$('#code').value.toUpperCase().trim();if(code.length!==4){toast('Bitte den 4-stelligen Code eingeben.');return}
   if(peer)peer.destroy();peer=new Peer();
-  peer.on('error',e=>toast(e.type==='peer-unavailable'?'Kein Spiel mit diesem Code gefunden.':'Fehler: '+e.type));
-  peer.on('open',()=>{conn=peer.connect('unoflip-'+code,{reliable:true});
+  let tries=0;
+  const wire=()=>{conn=peer.connect('unoflip-'+code,{reliable:true});
     conn.on('open',()=>conn.send({t:'join',name:myName}));
     conn.on('data',d=>{if(d.t==='st'){view=d.v;render()}else if(d.t==='err')toast(d.m)});
-    conn.on('close',()=>{toast('Verbindung zum Host verloren');view=null;render()})});
+    conn.on('close',()=>{toast('Verbindung zum Host verloren');view=null;render()})};
+  peer.on('error',e=>{if(e.type==='peer-unavailable'&&tries++<4){toast('Suche Spiel …');setTimeout(wire,1500)}
+    else toast(e.type==='peer-unavailable'?'Kein Spiel mit diesem Code gefunden. Der Host muss die Seite geöffnet lassen.':'Fehler: '+e.type)});
+  peer.on('open',wire);
 }
 const send=m=>{if(role==='host'){act(0,m);bcast()}else if(conn&&conn.open)conn.send(m)};
 
 /* ---------- Oberfläche ---------- */
 const bgOf=(f,s)=>f.c==='k'?`conic-gradient(${[...SD[s]].map(c=>CL[c]).join(',')},${CL[SD[s][0]]})`:CL[f.c];
-const cardHtml=(f,s,extra='',attr='')=>`<div class="card c-${f.c} ${s==='d'?'dk':''} ${extra}" style="background:${bgOf(f,s)}" title="${esc(desc(f,s))}" ${attr}>${LB[s][f.v]||f.v}</div>`;
+const SV=(b,d)=>`<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${b}</svg>`;
+const ICO={
+ R:SV('<path d="M5 13h28M26 6l7 7-7 7"/><path d="M35 29H7M14 22l-7 7 7 7"/>'),
+ F:`<svg viewBox="0 0 40 40" stroke-linejoin="round" stroke-linecap="round"><rect x="4" y="5" width="16" height="25" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/><rect x="20" y="5" width="16" height="25" rx="3" fill="#111" stroke="#fff" stroke-width="2.5"/><path d="M9 36q11 5 22 0M27 32l5 4-6 2" fill="none" stroke="currentColor" stroke-width="3"/></svg>`};
+const CAP={R:'RETOUR',F:'FLIP'};
+const inner=(f,s)=>ICO[f.v]?ICO[f.v]+`<small>${CAP[f.v]}</small>`:(LB[s][f.v]||f.v);
+const cardHtml=(f,s,extra='',attr='')=>`<div class="card c-${f.c} ${s==='d'?'dk':''} ${extra}" style="background:${bgOf(f,s)}" title="${esc(desc(f,s))}" ${attr}>${inner(f,s)}</div>`;
 const okv=f=>f.c==='k'||view.col==='k'||f.c===view.col||f.v===view.top.v;
 function clickCard(i){
   const v=view,f=v.hand[i];if(v.ph!=='play'||v.cur!==v.me||(v.drawn!==null&&v.drawn!==i)||!okv(f))return;
@@ -200,7 +213,7 @@ function render(){
   else if(ph==='pick')status=myTurn?'Wähle die Startfarbe.':`${esc(v.pl[v.cur].name)} wählt die Startfarbe …`;
   else status=myTurn?(v.drawn!==null?'Du hast gezogen – lege die Karte oder passe.':'Du bist dran.'):`${esc(v.pl[v.cur].name)} ist dran.`;
   const picker=(pickIdx!==null||(ph==='pick'&&myTurn))?`<div class="box pick row">Farbe wählen: ${[...SD[v.side]].map(c=>`<button style="background:${CL[c]}" aria-label="${CN[c]}" onclick="${pickIdx!==null?`pickColor('${c}')`:`send({t:'color',c:'${c}'})`}"></button>`).join('')}</div>`:'';
-  A.innerHTML=`<div class="bar"><b class="gametitle">Uno Flip</b><span class="log">Code ${esc(v.code)} · ${dk?'Dunkle':'Helle'} Seite · Richtung ${v.dir>0?'→':'←'}</span></div>
+  A.innerHTML=`<div class="bar"><b class="gametitle">Uno Flip</b><span class="log">Code ${esc(v.code)} · ${dk?'Dunkle':'Helle'} Seite · Richtung ${v.dir>0?'→':'←'} ${v.dir>0?'(vorwärts)':'(rückwärts)'}</span></div>
   <div class="opps">${v.pl.map((p,i)=>i===v.me?'':`<div class="opp ${v.cur===i&&ph!=='end'?'cur':''}"><b>${esc(p.name)}</b>${p.gone?' (offline)':''}<small>${p.n} Karte${p.n===1?'':'n'} · ${p.score} Pkt.</small>${v.vuln===i?'<small style="color:var(--red)">UNO vergessen!</small>':p.uno&&p.n===1?'<small style="color:var(--yellow)">UNO!</small>':''}</div>`).join('')}</div>
   <div class="table ${dk?'dk':''}"><div class="card back ${dk?'dk':''}" ${ph==='play'&&myTurn&&v.drawn===null?`tabindex="0" role="button" onclick="send({t:'draw'})" title="Karte ziehen"`:''}>${v.deck}</div>
   ${v.top?cardHtml(v.top,v.side,'big'):''}<div><span class="dot" style="background:${v.col==='k'?'#888':CL[v.col]}"></span> ${CN[v.col]}</div></div>
@@ -217,5 +230,7 @@ function render(){
   <div class="box"><b>Punkte</b> (Ziel: 500): ${v.pl.map(p=>`${esc(p.name)} ${p.score}`).join(' · ')}</div>
   <div class="box log">${v.log.map(l=>`<div>${esc(l)}</div>`).join('')}</div>`;
 }
+const keep=()=>{if(role==='host'&&peer&&peer.disconnected&&!peer.destroyed)try{peer.reconnect()}catch(e){}};
+setInterval(keep,3000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)keep()});
 render();
 </script></body></html>
