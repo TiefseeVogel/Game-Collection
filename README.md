@@ -1,3 +1,1 @@
-# Games 
-Wizard
-Dos
+# Games
