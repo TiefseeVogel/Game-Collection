@@ -32,7 +32,7 @@ tr.cur{outline:3px solid var(--accent);outline-offset:-3px}
 const NM={R:'Rot',G:'Grün',B:'Blau',Y:'Gelb'},SC={R:'#d8372f',G:'#2e9e57',B:'#2468c4',Y:'#f2b705',W:'#6b3fa0',N:'#6b7785'},$=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const BG={R:['#d8372f'],G:['#2e9e57'],B:['#2468c4'],Y:['#f2b705'],W:['#6b3fa0'],N:['#6b7785']};
 const EM={Y:'<path d="M8 24a12 12 0 0 1 24 0z"/><path d="M12 25q8 14 16 0z"/><path d="M6 14l5 6M34 14l-5 6"/>',G:'<path d="M20 5C31 12 32 27 20 36 8 27 9 12 20 5z"/><path d="M20 12v22" fill="none"/>',R:'<path d="M3 35L15 11l8 14 4-6 10 16z"/>',B:'<path d="M5 32V14l8 8 7-12 7 12 8-8v18z"/>',W:'<path d="M20 3L11 29h18z"/><ellipse cx="20" cy="30" rx="15" ry="4"/><path d="M20 12l1.5 3 3.3.5-2.4 2.3.6 3.3-3-1.6-3 1.6.6-3.3-2.4-2.3 3.3-.5z" fill="#ffd54a"/>',N:'<path d="M5 30L9 9l8 12 3-14 3 14 8-12 4 21z"/><circle cx="9" cy="9" r="2.5"/><circle cx="20" cy="7" r="2.5"/><circle cx="31" cy="9" r="2.5"/>'};
-let G=null,peer=null,conns={},hostConn=null,role='',code='',seat=-1,PL=[],err='',nmv='',cdv='',rt=null,tries=0;
+let G=null,peer=null,conns={},hostConn=null,role='',code='',seat=-1,PL=[],err='',nmv='',cdv='',rt=null,tries=0,RS=null;
 const PFX='wizard-spiel-';
 const M=()=>G?G.ids.indexOf(seat):-1,nm=i=>esc(G.n[i]);
 function cardEl(c,i,mode){const t=c.s=='W'?'Z':c.s=='N'?'N':c.v,cl=mode=='p'?'c pl':'c'+(mode?'':' dis');
@@ -57,7 +57,7 @@ else if(tries++<8){err='Verbinde neu…';draw();rt=setTimeout(()=>hostStart(c,tr
 else reset('Der Raum-Code ist noch belegt. Bitte ein neues Spiel erstellen.')}
 else if(['network','disconnected','socket-error','socket-closed','server-error'].includes(e.type)){err='Verbindung zum Vermittlungsserver gestört…';draw()}
 else{err='Verbindungsfehler: '+e.type;draw()}})}
-function create(){nmv=$('nm').value.trim()||'Spieler 1';PL=[nmv];G=null;conns={};err='';hostStart(mkId(),false);draw()}
+function create(){RS=null;nmv=$('nm').value.trim()||'Spieler 1';PL=[nmv];G=null;conns={};err='';tries=0;hostStart(mkId(),false);draw()}
 function onConn(conn){conn.on('data',m=>hostMsg(conn,m));conn.on('close',()=>gone(conn));conn.on('error',()=>gone(conn))}
 const seatOf=conn=>Object.keys(conns).map(Number).find(k=>conns[k]===conn);
 function gone(conn){const k=seatOf(conn);if(k===undefined)return;delete conns[k];if(!G)PL[k]=undefined;render()}
@@ -75,10 +75,10 @@ function bc(){for(const k in conns){const c=conns[k];if(!c||!c.open)continue;
 try{c.send(G?{t:'state',s:JSON.stringify(view(G.ids.indexOf(+k)))}:{t:'lobby',names:PL.map(x=>x===undefined?null:x)})}catch(e){}}}
 function render(){draw();if(role=='h'){bc();save()}}
 /* Mitspieler */
-function join(){nmv=$('nm').value.trim();cdv=$('cd').value.trim().toUpperCase();if(!cdv)return;err='';seat=-1;G=null;PL=[];clientStart(cdv,false);draw()}
+function join(){RS=null;nmv=$('nm').value.trim();cdv=$('cd').value.trim().toUpperCase();if(!cdv)return;err='';seat=-1;G=null;PL=[];clientStart(cdv,false);draw()}
 function clientStart(c,re){if(noPeer())return;role='c';code=c;peer=new Peer();
 peer.on('open',()=>{hostConn=peer.connect(PFX+c,{reliable:true});
-hostConn.on('open',()=>{err='';hostConn.send({t:'hello',name:nmv,seat:re?seat:undefined})});
+hostConn.on('open',()=>{err='';hostConn.send(re?{t:'hello',name:nmv,seat:seat}:{t:'hello',name:nmv})});
 hostConn.on('data',onData);hostConn.on('close',lost);hostConn.on('error',lost)});
 peer.on('error',e=>{if(e.type=='peer-unavailable'){if(seat>=0)lost();else reset('Spiel nicht gefunden – Code prüfen oder Host ist offline.')}
 else if(['network','disconnected','socket-error','socket-closed','server-error'].includes(e.type)){if(!peer||!peer.open)lost()}
@@ -92,6 +92,11 @@ else if(m.t=='lobby'){G=null;PL=m.names.map(x=>x===null?undefined:x);draw()}
 else if(m.t=='state'){G=JSON.parse(m.s);draw()}
 else if(m.t=='err')reset(m.m);
 else if(m.t=='bye')reset('Der Host hat das Spiel beendet.')}
+/* Gespeicherte Sitzung: nur auf Wunsch fortsetzen */
+function resume(){const s=RS;RS=null;if(!s)return;nmv=s.nmv||'';err='';tries=0;
+if(s.role=='h'){G=s.G||null;PL=(s.PL||[]).map(x=>x==null?undefined:x);hostStart(s.code,true)}
+else{seat=s.seat;clientStart(s.code,true)}draw()}
+function discard(){RS=null;try{localStorage.removeItem('wz')}catch(e){}draw()}
 /* Aktionen der Spieler: der Host führt sie aus */
 function act(a,v){if(role=='h')doAct(0,a,v);else if(hostConn&&hostConn.open)hostConn.send({t:'a',a,v});else{err='Keine Verbindung zum Host';draw()}}
 function doAct(k,a,v){if(!G)return;const p=G.ids.indexOf(k);if(p<0)return;
@@ -127,8 +132,8 @@ if(!G.hands[0].length){G.rows=G.n.map((_,p)=>{const d=Math.abs(G.bids[p]-G.won[p
 else{G.trick=[];G.turn=G.w;G.ph='play'}render()}
 /* ---- Anzeige ---- */
 function draw(){const a=$('app'),E=err?`<p class=err>${esc(err)}</p>`:'';
-if(!role){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box><p>Jeder spielt auf seinem eigenen Gerät (3–6 Spieler).</p><input id=nm placeholder="Dein Name" value="${esc(nmv)}"><button onclick="create()">Neues Spiel erstellen</button><hr><input id=cd placeholder="Spiel-Code" maxlength=4 value="${esc(cdv)}" style="text-transform:uppercase"><button onclick="join()">Beitreten</button>${E}</div>
-<div class=box style="text-align:left;font-size:14px"><b>Kurzregeln:</b> 60 Karten, 3: 20 / 4: 15 / 5: 12 / 6: 10 Runden. Stiche ansagen (Summe aller Ansagen darf nie die Rundenzahl ergeben). Farbe bedienen, Zauberer (Z) gewinnt immer, Narr (N) nie. Richtig: 20 + 10 pro Stich, sonst −10 pro Abweichung.<br><br><b>Technik:</b> Die Geräte verbinden sich direkt miteinander. Der Ersteller ist Host – schließt er die Seite, pausiert das Spiel und läuft beim erneuten Öffnen weiter.</div>`;return}
+if(!role){a.innerHTML=`<h1>🧙 Wizard Online</h1>${RS?`<div class=box><b>Laufendes Spiel gefunden</b> (Code ${esc(RS.code)})<br><button onclick="resume()">Fortsetzen</button> <button class="sec" onclick="discard()">Verwerfen</button></div>`:''}<div class=box><p>Jeder spielt auf seinem eigenen Gerät (3–6 Spieler).</p><input id=nm placeholder="Dein Name" value="${esc(nmv)}"><button onclick="create()">Neues Spiel erstellen</button><hr><input id=cd placeholder="Spiel-Code" maxlength=4 value="${esc(cdv)}" style="text-transform:uppercase"><button onclick="join()">Beitreten</button>${E}</div>
+<div class=box style="text-align:left;font-size:14px"><b>Kurzregeln:</b> 60 Karten, 3: 20 / 4: 15 / 5: 12 / 6: 10 Runden. Stiche ansagen (Summe aller Ansagen darf nie die Rundenzahl ergeben). Farbe bedienen, Zauberer (Z) gewinnt immer, Narr (N) nie. Richtig: 20 + 10 pro Stich, sonst −10 pro Abweichung.<br><br><b>Technik:</b> Die Geräte verbinden sich direkt miteinander. Der Ersteller ist Host – schließt er die Seite, pausiert das Spiel; beim erneuten Öffnen kann er es fortsetzen.</div>`;return}
 if(!G&&((role=='c'&&seat<0)||(role=='h'&&!(peer&&peer.open)))){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box>Verbinde…<br><button class="sec" onclick="leave()">Abbrechen</button></div>`+E;return}
 if(!G){const ps=[0,1,2,3,4,5].filter(i=>PL[i]!==undefined);
 a.innerHTML=`<h1>🧙 Lobby</h1><div class=box>Spiel-Code teilen:<div class=code>${esc(code)}</div>${ps.map(i=>`<p>${i==seat?'👉 ':''}${esc(PL[i])}${i==0?' (Host)':''}</p>`).join('')}${seat==0?`<button ${ps.length<3?'disabled':''} onclick="start()">Spiel starten (${ps.length} Spieler)</button>${ps.length<3?'<br><small>Mindestens 3 Spieler nötig</small>':''}`:'<p>Warte, bis der Host startet…</p>'}<br><button class="sec" onclick="leave()">Verlassen</button>${E}</div>`;return}
@@ -149,8 +154,6 @@ else if(g.ph=='play')h+=`<p style="text-align:center"><b>Du bist dran – spiele
 if(me>=0)h+=`<div class=hand>${g.hands[me].map((c,i)=>cardEl(c,i,mine&&g.ph=='play'?ok(me,c):'p')).join('')}</div>`;
 else h+='<p style="text-align:center">Du schaust nur zu.</p>';
 a.innerHTML=h+`<div style="text-align:center;margin-top:14px"><button class="sec" onclick="quit()">Verlassen</button>${seat==0?'<button class="danger" onclick="restart()">Neu starten</button>':''}</div>`+(err?`<p class=err>${esc(err)}</p>`:'')}
+try{const s=JSON.parse(localStorage.getItem('wz')||'null');if(s&&s.code&&(s.role=='h'||s.role=='c'))RS=s}catch(e){}
 draw();
-try{const s=JSON.parse(localStorage.getItem('wz')||'null');
-if(s&&s.code&&s.role=='h'){nmv=s.nmv||'';G=s.G||null;PL=(s.PL||[]).map(x=>x==null?undefined:x);hostStart(s.code,true);draw()}
-else if(s&&s.code&&s.role=='c'){nmv=s.nmv||'';seat=s.seat;clientStart(s.code,true);draw()}}catch(e){}
 </script></body></html>
