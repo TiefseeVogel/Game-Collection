@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wizard Punktezähler</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.page{--page-w:980px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.bar label{display:flex;gap:8px;align-items:center;margin:0}
+.bar select{width:auto}
+.totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.tcard{background:var(--panel);border:1px solid var(--line);border-top:5px solid var(--c);border-radius:var(--r);padding:8px 10px}
+.tcard.lead{box-shadow:0 0 0 2px var(--accent)}
+.tcard .n{font-size:.875rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcard .v{font-size:1.9rem;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+table{border-collapse:collapse;width:100%;min-width:560px}
+th,td{padding:6px;border-bottom:1px solid var(--line);text-align:center;vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{background:var(--panel);border-top:4px solid var(--c,transparent)}
+th.rn,td.rn{text-align:left;width:64px;color:var(--muted);font-weight:600;white-space:nowrap}
+.name{width:100%;min-width:70px;text-align:center;font-weight:700;border-color:transparent;background:transparent;padding:6px}
+.name:hover,.name:focus{border-color:var(--line-strong);background:var(--bg)}
+.pair{display:flex;gap:4px;justify-content:center}
+.pair input{width:46px;padding:6px 2px;text-align:center;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line-strong);border-radius:var(--r)}
+.pair input.t{border-style:dashed}
+.sc{font-size:.8rem;margin-top:3px;font-variant-numeric:tabular-nums;color:var(--muted);min-height:18px}
+.sc b{font-size:.875rem}
+.pos b{color:var(--ok)}.neg b{color:var(--err)}
+tr.cur td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+</style>
+</head>
+<body>
+<main class="page">
+  <a class="backlink" href="index.html">← Startseite</a>
+  <h1>Wizard Punktezähler</h1>
+
+  <div class="bar">
+    <label>Spieler <select id="n"></select></label>
+    <button id="reset" class="sec" type="button">Neues Spiel</button>
+  </div>
+
+  <div class="totals" id="totals"></div>
+  <div id="msg" class="msg" role="status"></div>
+  <div class="wrap"><table id="tbl"></table></div>
+  <p class="small">Richtig getippt: 20 Punkte plus 10 pro Stich. Falsch getippt: 10 Minuspunkte pro Stich Abweichung. Pro Runde trägst du links die Ansage und rechts (gestrichelt) die gemachten Stiche ein.</p>
+</main>
+<script>
+const KEY='wizard-punkte-v1';
+const COL=['#d8372f','#f2b705','#2e9e57','#2468c4','#8b5cf6','#e07b1f'];
+let S={n:4,names:['Spieler 1','Spieler 2','Spieler 3','Spieler 4','Spieler 5','Spieler 6'],r:[]};
+try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&x.n&&x.names&&x.r)S=x}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const $=id=>document.getElementById(id);
+const R=()=>60/S.n;
+function sc(b,t){if(b===''||t===''||b==null||t==null)return null;b=+b;t=+t;return b===t?20+10*t:-10*Math.abs(b-t)}
+function get(r,k,p){return(S.r[r]&&S.r[r][k]&&S.r[r][k][p])??''}
+function set(r,k,p,v){if(!S.r[r])S.r[r]={b:[],t:[]};S.r[r][k][p]=v;save();refresh()}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}
+
+function build(){
+  $('n').innerHTML=[3,4,5,6].map(i=>`<option value="${i}"${i===S.n?' selected':''}>${i}</option>`).join('');
+  let h='<thead><tr><th class="rn">Runde</th>';
+  for(let p=0;p<S.n;p++)h+=`<th style="--c:${COL[p]}"><input class="name" data-p="${p}" value="${esc(S.names[p])}" aria-label="Name Spieler ${p+1}"></th>`;
+  h+='</tr></thead><tbody>';
+  for(let r=0;r<R();r++){
+    h+=`<tr data-r="${r}"><td class="rn">${r+1} <small>(${r+1} Karte${r?'n':''})</small></td>`;
+    for(let p=0;p<S.n;p++){
+      h+=`<td><div class="pair"><input type="number" inputmode="numeric" min="0" max="${r+1}" data-r="${r}" data-p="${p}" data-k="b" value="${get(r,'b',p)}" aria-label="Ansage Runde ${r+1}, ${esc(S.names[p])}"><input class="t" type="number" inputmode="numeric" min="0" max="${r+1}" data-r="${r}" data-p="${p}" data-k="t" value="${get(r,'t',p)}" aria-label="Stiche Runde ${r+1}, ${esc(S.names[p])}"></div>`;
+      h+=`<div class="sc" data-r="${r}" data-p="${p}"></div></td>`;
+    }
+    h+='</tr>';
+  }
+  $('tbl').innerHTML=h+'</tbody>';
+  refresh();
+}
+
+function refresh(){
+  const tot=Array(S.n).fill(0);let last=-1;
+  for(let r=0;r<R();r++){
+    for(let p=0;p<S.n;p++){
+      const s=sc(get(r,'b',p),get(r,'t',p));
+      const el=document.querySelector(`.sc[data-r="${r}"][data-p="${p}"]`);
+      if(s===null){el.innerHTML='';el.className='sc'}
+      else{tot[p]+=s;last=Math.max(last,r);el.className='sc '+(s>=0?'pos':'neg');el.innerHTML=`<b>${s>0?'+':''}${s}</b> &nbsp;${tot[p]}`}
+    }
+  }
+  const max=Math.max(...tot);
+  $('totals').innerHTML=tot.map((v,p)=>`<div class="tcard${last>=0&&v===max?' lead':''}" style="--c:${COL[p]}"><div class="n">${esc(S.names[p])}</div><div class="v">${v}</div></div>`).join('');
+  document.querySelectorAll('tbody tr').forEach(tr=>tr.classList.toggle('cur',+tr.dataset.r===last+1));
+}
+
+$('tbl').addEventListener('input',e=>{
+  const t=e.target;
+  if(t.classList.contains('name')){S.names[+t.dataset.p]=t.value||('Spieler '+(+t.dataset.p+1));save();refresh();return}
+  if(t.dataset.k){
+    const r=+t.dataset.r,p=+t.dataset.p,k=t.dataset.k;let v=t.value;
+    if(v!==''){
+      let n=Math.max(0,Math.min(r+1,Math.floor(+v)||0));
+      if(k==='t'){let o=0;for(let q=0;q<S.n;q++)if(q!==p){const x=get(r,'t',q);if(x!=='')o+=+x}n=Math.min(n,Math.max(0,r+1-o))}
+      if(k==='b'){let o=0,all=true;for(let q=0;q<S.n;q++)if(q!==p){const x=get(r,'b',q);if(x==='')all=false;else o+=+x}
+        if(r>0&&all&&o+n===r+1){t.value='';$('msg').textContent='Runde '+(r+1)+': Die Summe der Ansagen darf nicht '+(r+1)+' sein. Bitte eine andere Ansage wählen.';clearTimeout(window.mt);window.mt=setTimeout(()=>{$('msg').textContent=''},5000);set(r,k,p,'');return}}
+      $('msg').textContent='';
+      if(String(n)!==v){t.value=n}
+      v=String(n)
+    }
+    set(r,k,p,v)
+  }
+});
+$('n').addEventListener('change',e=>{S.n=+e.target.value;save();build()});
+let armed=false,timer;
+$('reset').addEventListener('click',e=>{
+  const b=e.target;
+  if(!armed){armed=true;b.textContent='Wirklich alles löschen?';b.classList.remove('sec');b.classList.add('danger');timer=setTimeout(()=>{armed=false;b.textContent='Neues Spiel';b.classList.remove('danger');b.classList.add('sec')},4000);return}
+  clearTimeout(timer);armed=false;b.textContent='Neues Spiel';b.classList.remove('danger');b.classList.add('sec');S.r=[];save();build()
+});
+build();
+</script>
+</body>
+</html>
