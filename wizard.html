@@ -32,7 +32,7 @@ tr.cur{outline:3px solid var(--accent);outline-offset:-3px}
 const NM={R:'Rot',G:'Grün',B:'Blau',Y:'Gelb'},SC={R:'#d8372f',G:'#2e9e57',B:'#2468c4',Y:'#f2b705',W:'#6b3fa0',N:'#6b7785'},$=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const BG={R:['#d8372f'],G:['#2e9e57'],B:['#2468c4'],Y:['#f2b705'],W:['#6b3fa0'],N:['#6b7785']};
 const EM={Y:'<path d="M8 24a12 12 0 0 1 24 0z"/><path d="M12 25q8 14 16 0z"/><path d="M6 14l5 6M34 14l-5 6"/>',G:'<path d="M20 5C31 12 32 27 20 36 8 27 9 12 20 5z"/><path d="M20 12v22" fill="none"/>',R:'<path d="M3 35L15 11l8 14 4-6 10 16z"/>',B:'<path d="M5 32V14l8 8 7-12 7 12 8-8v18z"/>',W:'<path d="M20 3L11 29h18z"/><ellipse cx="20" cy="30" rx="15" ry="4"/><path d="M20 12l1.5 3 3.3.5-2.4 2.3.6 3.3-3-1.6-3 1.6.6-3.3-2.4-2.3 3.3-.5z" fill="#ffd54a"/>',N:'<path d="M5 30L9 9l8 12 3-14 3 14 8-12 4 21z"/><circle cx="9" cy="9" r="2.5"/><circle cx="20" cy="7" r="2.5"/><circle cx="31" cy="9" r="2.5"/>'};
-let G=null,peer=null,conns={},hostConn=null,role='',code='',seat=-1,PL=[],err='',nmv='',cdv='',rt=null,tries=0,RS=null;
+let G=null,peer=null,conns={},hostConn=null,role='',code='',seat=-1,PL=[],err='',nmv='',cdv='',rt=null,tries=0,RS=null,wd=null,ca=0;
 const PFX='wizard-spiel-';
 /* STUN + TURN: ohne TURN scheitern viele Handy-/Mobilfunk-/Firmen-Netze */
 const PCFG={config:{iceServers:[
@@ -45,7 +45,7 @@ function cardEl(c,i,mode){const t=c.s=='W'?'Z':c.s=='N'?'N':c.v,cl=mode=='p'?'c 
 return `<div class="${cl}" style="background:${BG[c.s][0]}${G&&c.s==G.trump?';box-shadow:0 0 0 3px var(--accent)':''}" ${mode===true?`onclick="act('play',${i})"`:''}><span class=cn>${t}</span><svg class=ce viewBox="0 0 40 40" fill="#fff" stroke="#0007" stroke-width="1.2">${EM[c.s]}</svg><small>${c.s=='W'?'Zauberer':c.s=='N'?'Narr':NM[c.s]}</small></div>`}
 /* ---- Verbindung (PeerJS, Host = Seat 0 rechnet das Spiel) ---- */
 function save(){try{if(role=='h')localStorage.setItem('wz',JSON.stringify({role,code,G,PL,nmv}));else if(role=='c')localStorage.setItem('wz',JSON.stringify({role,code,seat,nmv}))}catch(e){}}
-function kill(){clearTimeout(rt);rt=null;try{hostConn&&hostConn.removeAllListeners&&hostConn.removeAllListeners();hostConn&&hostConn.close()}catch(e){}
+function kill(){clearTimeout(rt);rt=null;clearTimeout(wd);try{hostConn&&hostConn.removeAllListeners&&hostConn.removeAllListeners();hostConn&&hostConn.close()}catch(e){}
 try{peer&&peer.removeAllListeners&&peer.removeAllListeners();peer&&peer.destroy()}catch(e){}peer=null;hostConn=null;conns={}}
 function reset(m){kill();G=null;role='';code='';seat=-1;PL=[];err=m||'';try{localStorage.removeItem('wz')}catch(e){}draw()}
 function leave(){if(role=='h')for(const k in conns){try{conns[k].send({t:'bye'})}catch(e){}}
@@ -81,9 +81,13 @@ function bc(){for(const k in conns){const c=conns[k];if(!c||!c.open)continue;
 try{c.send(G?{t:'state',s:JSON.stringify(view(G.ids.indexOf(+k)))}:{t:'lobby',names:PL.map(x=>x===undefined?null:x)})}catch(e){}}}
 function render(){draw();if(role=='h'){bc();save()}}
 /* Mitspieler */
-function join(){RS=null;nmv=$('nm').value.trim();cdv=$('cd').value.trim().toUpperCase();if(!cdv)return;err='';seat=-1;G=null;PL=[];clientStart(cdv,false);draw()}
+function join(){RS=null;ca=0;nmv=$('nm').value.trim();cdv=$('cd').value.trim().toUpperCase();if(!cdv)return;err='';seat=-1;G=null;PL=[];clientStart(cdv,false);draw()}
 function clientStart(c,re){if(noPeer())return;role='c';code=c;peer=new Peer(undefined,PCFG);
-peer.on('open',()=>{hostConn=peer.connect(PFX+c,{reliable:true});const hc=hostConn;setTimeout(()=>{if(hostConn===hc&&!hc.open&&seat<0&&role=='c')reset('Keine Verbindung zum Host möglich (Netzwerk blockiert?). Anderes WLAN/Mobilfunk probieren.')},15000);
+clearTimeout(wd);wd=setTimeout(()=>{if(role!='c'||code!=c||seat>=0||G||re)return;
+const st=hostConn&&hostConn.peerConnection?hostConn.peerConnection.iceConnectionState:(peer&&peer.open?'keine Datenverbindung':'Vermittlungsserver nicht erreichbar');
+if(ca++<2){kill();err='Neuer Versuch…';clientStart(c,false);draw()}
+else reset('Keine Verbindung zum Host ('+st+'). Netzwerk blockiert direkte Verbindungen – anderes WLAN/Mobilfunk probieren.')},12000);
+peer.on('open',()=>{hostConn=peer.connect(PFX+c,{reliable:true});
 hostConn.on('open',()=>{err='';hostConn.send(re?{t:'hello',name:nmv,seat:seat}:{t:'hello',name:nmv})});
 hostConn.on('data',onData);hostConn.on('close',lost);hostConn.on('error',lost)});
 peer.on('error',e=>{if(e.type=='peer-unavailable'){if(seat>=0)lost();else reset('Spiel nicht gefunden – Code prüfen oder Host ist offline.')}
