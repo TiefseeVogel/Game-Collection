@@ -40,6 +40,9 @@ const PCFG={config:{iceServers:[
 {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
 {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
 {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}]}};
+/* Eigene TURN-Zugangsdaten von metered.ca beim Start abholen (Fallback: Liste oben) */
+fetch('https://tiefseevogel.metered.live/api/v1/turn/credentials?apiKey=75c6d8ca90b7244e434185d6da0d1e908bef')
+.then(r=>r.json()).then(l=>{if(Array.isArray(l)&&l.length)PCFG.config.iceServers=[{urls:'stun:stun.l.google.com:19302'}].concat(l)}).catch(()=>{});
 const M=()=>G?G.ids.indexOf(seat):-1,nm=i=>esc(G.n[i]);
 function cardEl(c,i,mode){const t=c.s=='W'?'Z':c.s=='N'?'N':c.v,cl=mode=='p'?'c pl':'c'+(mode?'':' dis');
 return `<div class="${cl}" style="background:${BG[c.s][0]}${G&&c.s==G.trump?';box-shadow:0 0 0 3px var(--accent)':''}" ${mode===true?`onclick="act('play',${i})"`:''}><span class=cn>${t}</span><svg class=ce viewBox="0 0 40 40" fill="#fff" stroke="#0007" stroke-width="1.2">${EM[c.s]}</svg><small>${c.s=='W'?'Zauberer':c.s=='N'?'Narr':NM[c.s]}</small></div>`}
