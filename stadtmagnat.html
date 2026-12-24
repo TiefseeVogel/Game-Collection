@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stadtmagnat</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.page{--page-w:640px}
+#bd{display:grid;grid-template:repeat(11,1fr)/repeat(11,1fr);aspect-ratio:1;gap:1px;background:var(--line-strong);border:2px solid var(--line-strong)}
+.f{background:var(--panel);position:relative;min-width:0;min-height:0;overflow:hidden;font-size:clamp(8px,2.2vw,13px);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer}
+.f i{position:absolute;top:0;left:0;right:0;height:22%;font:700 8px/1.1 sans-serif;color:#fff;text-align:center}
+.f.sel{outline:3px solid var(--focus);outline-offset:-3px}
+.tk{position:absolute;bottom:1px;display:flex;flex-wrap:wrap;justify-content:center}
+.tk b{width:8px;height:8px;border-radius:50%;border:1px solid #fff;box-shadow:0 0 0 1px #000}
+#mid{grid-area:2/2/11/11;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;font-size:.8rem;overflow:hidden}
+#dice{font-size:3rem;line-height:1}
+.row{margin:8px 0}
+.pl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+#tr label{display:flex;gap:6px;color:var(--ink)}
+</style></head><body>
+<div class="page"><a class="backlink" href="index.html">← Startseite</a><h1>Stadtmagnat</h1>
+<div id="start" class="box">
+<label for="name">Dein Name</label><input id="name" maxlength="14">
+<div class="row"><button id="mk">Raum erstellen</button></div>
+<div class="row"><input id="code" maxlength="5" placeholder="Raumcode"><button class="sec" id="jn">Beitreten</button></div>
+<div class="msg" id="err"></div></div>
+<div id="game" hidden><div class="pl" id="pls"></div><div id="bd"><div id="mid"></div></div>
+<div id="info" class="box"></div><div id="ctl" class="row"></div><div id="tr" class="box" hidden></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const PC=['#d8372f','#2468c4','#2e9e57','#f2b705','#8b5cf6','#ec4899'];
+const GC=['#7a4b2a','#4aa8d8','#c2388a','#e8862a','#d8372f','#c9a100','#2e9e57','#27408b'];
+const HC=[50,50,100,100,150,150,200,200];
+/* s=Straße [s,Name,Preis,Gruppe], b=Bahnhof, w=Werk, t=Steuer */
+const F=`x,Start;s,Gerbergasse,60,0;g,Stadtkasse;s,Seilerweg,60,0;t,Einkommensteuer,200;b,Nordbahnhof,200;s,Fischmarkt,100,1;e,Ereignis;s,Hafenstraße,100,1;s,Kaistraße,120,1;x,Gefängnis;
+s,Rosenweg,140,2;w,Stromwerk,150;s,Tulpenallee,140,2;s,Lilienplatz,160,2;b,Westbahnhof,200;s,Schmiedstraße,180,3;g,Stadtkasse;s,Bäckergasse,180,3;s,Zunftplatz,200,3;x,Freies Parken;
+s,Theaterstraße,220,4;e,Ereignis;s,Museumsufer,220,4;s,Opernplatz,240,4;b,Südbahnhof,200;s,Sonnenallee,260,5;s,Parkring,260,5;w,Wasserwerk,150;s,Lindenboulevard,280,5;x,Ab ins Gefängnis;
+s,Villenweg,300,6;s,Seeterrasse,300,6;g,Stadtkasse;s,Waldchaussee,320,6;b,Ostbahnhof,200;e,Ereignis;s,Schlossallee Süd,350,7;t,Luxussteuer,100;s,Königsplatz,400,7`
+.replace(/\n/g,'').split(';').map(x=>{const[k,n,p,g]=x.split(',');return{k,n,p:+p||0,g:g===undefined?-1:+g}});
+/* Karten: [Text, Art, Wert] */
+const CARDS=[['Die Bank zahlt dir eine Dividende: 50 €','m',50],['Steuererstattung: 100 €','m',100],['Arztrechnung: 50 €','m',-50],['Strafzettel: 15 €','m',-15],['Du hast Geburtstag: jeder schenkt dir 10 €','a',10],['Du gibst eine Runde aus: 20 € an jeden','a',-20],['Rücke vor bis Start','to',0],['Rücke vor bis Königsplatz','to',39],['Rücke vor bis Opernplatz','to',24],['Gehe 3 Felder zurück','b',3],['Gehe ins Gefängnis','j'],['Gefängnis-frei-Karte','f'],['Reparaturen: 25 € je Haus, 100 € je Hotel','r']];
+let S,peer,host=false,hc,conns={},me=0,sel=0;
+/* ---------- Regeln (nur Host) ---------- */
+const rnd=n=>Math.random()*n|0,cur=()=>S.pl[S.turn],alive=()=>S.pl.filter(p=>!p.out);
+const log=t=>{S.log.unshift(t);S.log.length=Math.min(S.log.length,6)};
+const grp=g=>F.map((f,i)=>f.g===g?i:-1).filter(i=>i>=0);
+const count=(o,k)=>F.filter((f,i)=>f.k===k&&S.own[i]===o).length;
+const full=(o,g)=>grp(g).every(i=>S.own[i]===o);
+function pay(i,a,to){S.pl[i].m-=a;if(to>=0)S.pl[to].m+=a;if(S.pl[i].m<0)S.pl[i].cred=to}
+function jail(i){const p=S.pl[i];p.pos=10;p.jail=1;S.dbl=0;S.again=false;log(p.n+' muss ins Gefängnis')}
+function rent(i,dice){const f=F[i],o=S.own[i];
+if(f.k==='b')return 25<<(count(o,'b')-1);
+if(f.k==='w')return dice*(count(o,'w')===2?10:4);
+const b=Math.round(f.p*.075),h=S.h[i];
+return h?b*[0,5,14,35,48,60][h]:b*(full(o,f.g)?2:1)}
+function move(i,to,pass=true){const p=S.pl[i];if(pass&&to<p.pos){p.m+=200;log(p.n+' kommt über Start: +200 €')}p.pos=to;land(i)}
+function land(i){const p=S.pl[i],f=F[p.pos],x=p.pos;log(p.n+' landet auf '+f.n);
+if(x===30)return jail(i);
+if(f.k==='t')return pay(i,f.p,-1);
+if(f.k==='e'||f.k==='g')return card(i);
+if(!'sbw'.includes(f.k))return;
+const o=S.own[x];
+if(o<0){S.st='buy'}
+else if(o!==i&&!S.mo[x]){const r=rent(x,S.dice[0]+S.dice[1]);pay(i,r,o);log(p.n+' zahlt '+r+' € Miete an '+S.pl[o].n)}}
+function card(i){const p=S.pl[i],[t,a,v]=CARDS[rnd(CARDS.length)];log('🃏 '+t);
+if(a==='m')v<0?pay(i,-v,-1):p.m+=v;
+if(a==='a')S.pl.forEach((q,j)=>{if(j!==i&&!q.out)v>0?pay(j,v,i):pay(i,-v,j)});
+if(a==='to')move(i,v);
+if(a==='b')move(i,(p.pos+40-v)%40,false);
+if(a==='j')jail(i);
+if(a==='f')p.free++;
+if(a==='r')pay(i,S.h.reduce((s,h,x)=>s+(S.own[x]===i?(h===5?100:h*25):0),0),-1)}
+function roll(i){const p=cur(),d=[1+rnd(6),1+rnd(6)],dbl=d[0]===d[1];S.dice=d;S.st='end';S.again=false;
+if(p.jail){
+ if(dbl)p.jail=0;else if(p.jail<3){p.jail++;return log(p.n+' bleibt im Gefängnis')}else{pay(i,50,-1);p.jail=0}
+}else if(dbl){if(++S.dbl===3)return jail(i);S.again=true}
+move(i,(p.pos+d[0]+d[1])%40)}
+function next(){S.dbl=0;S.again=false;do S.turn=(S.turn+1)%S.pl.length;while(cur().out);S.st='roll'}
+function afterBuy(){S.st='end';S.auc=null}
+function aucCheck(){const a=S.auc;a.in=a.in.filter(j=>!S.pl[j].out);if(a.who>=0&&S.pl[a.who].out){a.who=-1;a.bid=0}
+if(a.in.length===0||(a.in.length===1&&a.in[0]===a.who)){
+ if(a.who>=0){S.pl[a.who].m-=a.bid;S.own[a.f]=a.who;log(S.pl[a.who].n+' ersteigert '+F[a.f].n+' für '+a.bid+' €')}else log('Niemand bietet');
+ afterBuy()}}
+function bankrupt(i){const p=S.pl[i],c=p.cred>=0&&!S.pl[p.cred].out&&p.m<0?p.cred:-1;
+F.forEach((f,x)=>{if(S.own[x]!==i)return;const v=S.h[x]*(HC[f.g]||0)/2;S.h[x]=0;S.own[x]=c;if(c>=0)S.pl[c].m+=v;else S.mo[x]=false});
+if(c>=0){S.pl[c].m+=p.m;S.pl[c].free+=p.free}
+p.m=0;p.out=true;S.trade=null;log('💀 '+p.n+' ist bankrott');
+if(alive().length<2){S.ph='over';return}
+if(S.turn===i){S.auc=null;next()}else if(S.auc)aucCheck()}
+function manage(i,a,x){const f=F[x],p=S.pl[i];if(!f||S.own[x]!==i)return;
+const g=f.k==='s'?grp(f.g):[],hs=g.map(j=>S.h[j]),c=HC[f.g];
+if(a==='build'&&f.k==='s'&&full(i,f.g)&&!g.some(j=>S.mo[j])&&S.h[x]<5&&S.h[x]===Math.min(...hs)&&p.m>=c){S.h[x]++;p.m-=c}
+if(a==='sell'&&S.h[x]>0&&S.h[x]===Math.max(...hs)){S.h[x]--;p.m+=c/2}
+if(a==='mort'&&!S.mo[x]&&!hs.some(h=>h)){S.mo[x]=true;p.m+=f.p/2}
+if(a==='unmort'&&S.mo[x]){const k=Math.ceil(f.p*.55);if(p.m>=k){S.mo[x]=false;p.m-=k}}}
+const tradable=(x,o)=>S.own[x]===o&&!(F[x].k==='s'&&grp(F[x].g).some(j=>S.h[j]));
+function act(i,d){
+if(d.t==='start'){if(i===0&&S.ph!=='play'&&S.pl.length>1){S.pl.forEach(p=>Object.assign(p,{m:1500,pos:0,jail:0,free:0,out:false,cred:-1}));Object.assign(S,{ph:'play',own:Array(40).fill(-1),h:Array(40).fill(0),mo:Array(40).fill(false),turn:0,st:'roll',dice:[1,1],dbl:0,auc:null,trade:null,log:[]})}return}
+if(S.ph!=='play')return;
+if(d.t==='kick'){if(i===0&&S.pl[d.j]&&S.pl[d.j].off&&!S.pl[d.j].out){S.pl[d.j].cred=-1;bankrupt(d.j)}return}
+const p=S.pl[i];if(p.out)return;const my=S.turn===i;
+if(['build','sell','mort','unmort'].includes(d.t))return manage(i,d.t,d.x);
+if(d.t==='quit')return bankrupt(i);
+if(d.t==='offer'){const q=S.pl[d.to],g=Math.floor(d.gm)||0,w=Math.floor(d.wm)||0;
+ if(!S.trade&&q&&!q.out&&d.to!==i&&g>=0&&w>=0&&g<=p.m&&w<=q.m&&d.give.every(x=>tradable(x,i))&&d.want.every(x=>tradable(x,d.to)))S.trade={from:i,to:d.to,give:d.give,want:d.want,gm:g,wm:w};return}
+const t=S.trade;
+if(d.t==='no'){if(t&&(t.to===i||t.from===i))S.trade=null;return}
+if(d.t==='yes'){if(t&&t.to===i){const a=S.pl[t.from];
+ if(a.m>=t.gm&&p.m>=t.wm&&t.give.every(x=>tradable(x,t.from))&&t.want.every(x=>tradable(x,i))){a.m+=t.wm-t.gm;p.m+=t.gm-t.wm;t.give.forEach(x=>S.own[x]=i);t.want.forEach(x=>S.own[x]=t.from);log('Handel: '+a.n+' ⇄ '+p.n)}S.trade=null}return}
+const u=S.auc;
+if(u){if(!u.in.includes(i))return;
+ if(d.t==='bid'&&u.who!==i&&[1,10,50,100].includes(d.v)&&u.bid+d.v<=p.m){u.bid+=d.v;u.who=i}
+ else if(d.t==='fold'&&u.who!==i)u.in=u.in.filter(j=>j!==i);
+ return aucCheck()}
+if(!my)return;
+if(d.t==='roll'&&S.st==='roll')roll(i);
+else if(S.st==='buy'){const x=p.pos,c=F[x].p;
+ if(d.t==='buy'&&p.m>=c){p.m-=c;S.own[x]=i;log(p.n+' kauft '+F[x].n);afterBuy()}
+ if(d.t==='auction'){S.st='auc';S.auc={f:x,bid:0,who:-1,in:S.pl.map((q,j)=>q.out?-1:j).filter(j=>j>=0)}}}
+else if(p.jail&&S.st==='roll'&&d.t==='bail'&&p.m>=50){p.m-=50;p.jail=0}
+else if(p.jail&&S.st==='roll'&&d.t==='usefree'&&p.free){p.free--;p.jail=0}
+else if(d.t==='end'&&S.st==='end'&&!alive().some(q=>q.m<0)){S.again&&!p.jail?S.st='roll':next()}}
+/* ---------- Netzwerk ---------- */
+function sync(){S.pl.forEach((p,i)=>{const c=conns[i];if(c&&c.open)c.send({s:S,me:i})});render()}
+function send(d){if(host){act(0,d);sync()}else if(hc&&hc.open)hc.send(d)}
+function myName(){const n=$('name').value.trim()||'Spieler';try{localStorage.setItem('smName',n)}catch(e){}return n}
+const newP=n=>({n,m:1500,pos:0,jail:0,free:0,out:false,cred:-1,off:false});
+function create(){if(peer)peer.destroy();const code=Array.from({length:5},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[rnd(24)]).join('');
+peer=new Peer('stadtmagnat-'+code);$('err').textContent='Erstelle Raum …';
+peer.on('open',()=>{host=true;S={ph:'lobby',code,pl:[newP(myName())],log:[]};render()});
+peer.on('error',e=>{if(e.type==='unavailable-id')create();else $('err').textContent='Fehler: '+e.type});
+peer.on('connection',c=>{
+ c.on('data',d=>{if(!S||!d)return;let i=+Object.keys(conns).find(k=>conns[k]===c)||0;
+  if(d.t==='join'){const n=String(d.n||'Spieler').slice(0,14);
+   if(S.ph==='lobby'){if(S.pl.length>5)return c.send({err:'Der Raum ist voll.'});i=S.pl.push(newP(S.pl.some(p=>p.n===n)?n.slice(0,12)+' 2':n))-1}
+   else{i=S.pl.findIndex(p=>p.off&&p.n===n);if(i<0)return c.send({err:'Spiel läuft schon. Wiedereinstieg nur mit gleichem Namen.'});S.pl[i].off=false}
+   conns[i]=c}
+  else if(i>0)act(i,d);
+  sync()});
+ c.on('close',()=>{const k=Object.keys(conns).find(k=>conns[k]===c);if(!k)return;S.pl[k].off=true;delete conns[k];sync()})})}
+function join(){const code=$('code').value.trim().toUpperCase(),n=myName();if(code.length!==5)return $('err').textContent='Bitte den 5-stelligen Code eingeben.';
+if(peer)peer.destroy();peer=new Peer();$('err').textContent='Verbinde …';
+peer.on('error',e=>$('err').textContent=e.type==='peer-unavailable'?'Raum nicht gefunden.':'Fehler: '+e.type);
+peer.on('open',()=>{hc=peer.connect('stadtmagnat-'+code,{reliable:true});
+ hc.on('open',()=>hc.send({t:'join',n}));
+ hc.on('data',d=>{if(d.err)$('err').textContent=d.err;else{S=d.s;me=d.me;render()}});
+ hc.on('close',()=>$('mid').textContent='Verbindung zum Host verloren. Seite neu laden und mit gleichem Namen beitreten.')})}
+/* ---------- Anzeige ---------- */
+const btn=(t,d,cls='',off=false)=>`<button class="${cls}" data-a='${JSON.stringify(d)}' ${off?'disabled':''}>${t}</button>`;
+const dot=i=>`<span class="dot" style="background:${PC[i]}"></span>`;
+function pos(i){return i<11?[11,11-i]:i<21?[21-i,1]:i<31?[1,i-19]:[i-29,11]}
+F.forEach((f,i)=>{const d=document.createElement('div');d.className='f';const[r,c]=pos(i);d.style.gridArea=r+'/'+c;d.onclick=()=>{sel=i;render()};d.id='f'+i;$('bd').appendChild(d)});
+function render(){if(!S)return;$('start').hidden=true;$('game').hidden=false;
+const lobby=S.ph==='lobby';$('bd').hidden=$('info').hidden=lobby;
+$('pls').innerHTML=(lobby?`<div class="code">${S.code}</div>`:'')+S.pl.map((p,i)=>`<div class="chip ${i===me?'me':''} ${p.out||p.off?'off':''} ${!lobby&&S.turn===i?'turn':''}">${dot(i)}${esc(p.n)}${lobby?'':' <b>'+p.m+' €</b>'}${p.jail?' 🔒':''}${host&&p.off&&!p.out&&!lobby?btn('Entfernen',{t:'kick',j:i},'sec'):''}</div>`).join('');
+if(lobby){$('ctl').innerHTML=host?btn('Spiel starten',{t:'start'},'',S.pl.length<2):'Warte auf den Host …';return}
+F.forEach((f,i)=>{const e=$('f'+i),o=S.own[i],h=S.h[i];
+ e.className='f'+(sel===i?' sel':'');e.title=f.n;
+ e.style.boxShadow=o>=0?`inset 0 -4px ${PC[o]}`:'';e.style.opacity=S.mo[i]?.5:1;
+ e.innerHTML=(f.g>=0?`<i style="background:${GC[f.g]}">${h===5?'H':'▪'.repeat(h)}</i><span>${f.n.slice(0,3)}</span>`:{b:'🚉',w:i===12?'💡':'🚰',e:'❓',g:'💰',t:'💸'}[f.k]||{0:'▶️',10:'🔒',20:'🅿️',30:'👮'}[i])+
+ `<span class="tk">${S.pl.map((p,j)=>!p.out&&p.pos===i?`<b style="background:${PC[j]}"></b>`:'').join('')}</span>`});
+const p=S.pl[me],t=S.pl[S.turn],my=S.turn===me&&!p.out,u=S.auc;
+$('mid').innerHTML=S.ph==='over'?`<h2>🏆 ${esc(alive()[0].n)} gewinnt!</h2>`:`<div id="dice">${S.dice.map(d=>'⚀⚁⚂⚃⚄⚅'[d-1]).join('')}</div><b>${my?'Du bist dran':esc(t.n)+' ist dran'}</b>`+S.log.map(l=>`<div>${esc(l)}</div>`).join('');
+const f=F[sel],o=S.own[sel];let h=`<h3>${f.n}</h3>`;
+if('sbw'.includes(f.k)){h+=`<div class="small">Preis ${f.p} € · ${o<0?'frei':'gehört '+esc(S.pl[o].n)}${S.mo[sel]?' · Hypothek':''}<br>`;
+ if(f.k==='s'){const b=Math.round(f.p*.075);h+=`Miete ${b} € (ganze Farbe ${2*b}) · 1–4 Häuser ${[5,14,35,48].map(m=>b*m).join('/')} · Hotel ${60*b} · Haus ${HC[f.g]} €`}
+ else h+=f.k==='b'?'Miete 25/50/100/200 € je nach Anzahl Bahnhöfe':'Miete: Würfel × 4, mit beiden Werken × 10';
+ h+='</div>';
+ if(o===me&&S.ph==='play')h+='<div class="row">'+(f.k==='s'?btn('Bauen',{t:'build',x:sel})+btn('Haus verkaufen',{t:'sell',x:sel},'sec'):'')+(S.mo[sel]?btn('Hypothek ablösen ('+Math.ceil(f.p*.55)+' €)',{t:'unmort',x:sel},'sec'):btn('Hypothek (+'+f.p/2+' €)',{t:'mort',x:sel},'sec'))+'</div>'}
+else h+=`<div class="small">${f.k==='t'?'Zahle '+f.p+' €':'Tippe auf ein Feld für Details.'}</div>`;
+$('info').innerHTML=h;
+let c='';
+if(S.ph==='over')c=host?btn('Neues Spiel',{t:'start'}):'';
+else if(!p.out){
+ if(u){c=`<b>Auktion ${F[u.f].n}: ${u.bid} € ${u.who>=0?'('+esc(S.pl[u.who].n)+')':''}</b>`;
+  if(u.in.includes(me)&&u.who!==me)c+=[1,10,50,100].map(v=>btn('+'+v,{t:'bid',v},'',u.bid+v>p.m)).join('')+btn('Passen',{t:'fold'},'sec')}
+ else if(my){
+  if(S.st==='roll'){c=btn('Würfeln',{t:'roll'});if(p.jail)c+=btn('50 € zahlen',{t:'bail'},'sec',p.m<50)+(p.free?btn('Freikarte nutzen',{t:'usefree'},'sec'):'')}
+  if(S.st==='buy')c=btn(`${F[p.pos].n} kaufen (${F[p.pos].p} €)`,{t:'buy'},'',p.m<F[p.pos].p)+btn('Versteigern',{t:'auction'},'sec');
+  if(S.st==='end')c=btn(S.again&&!p.jail?'Pasch! Nochmal':'Zug beenden',{t:'end'},'',alive().some(q=>q.m<0))}
+ if(p.m<0)c+='<span class="err">Du bist im Minus: verkaufe Häuser, nimm Hypotheken auf, handle oder gib auf.</span>';
+ c+=`<button class="sec" id="trb">Handeln</button><button class="danger" id="qt">Aufgeben</button>`;
+ const q=S.trade;
+ if(q&&(q.to===me||q.from===me)){const l=(a,m)=>[...a.map(x=>F[x].n),m?m+' €':''].filter(Boolean).join(', ')||'nichts';
+  c+=`<div class="box">${esc(S.pl[q.from].n)} bietet <b>${l(q.give,q.gm)}</b> an ${esc(S.pl[q.to].n)} für <b>${l(q.want,q.wm)}</b> ${q.to===me?btn('Annehmen',{t:'yes'}):''}${btn(q.to===me?'Ablehnen':'Zurückziehen',{t:'no'},'sec')}</div>`}}
+$('ctl').innerHTML=c}
+/* Handelsformular: wird nicht bei jedem Update neu gebaut */
+function tradeForm(to){const others=S.pl.map((p,i)=>i).filter(i=>i!==me&&!S.pl[i].out);if(to===undefined)to=others[0];
+const list=(o,n)=>F.map((f,x)=>tradable(x,o)?`<label><input type="checkbox" name="${n}" value="${x}">${f.n}</label>`:'').join('');
+$('tr').hidden=false;$('tr').innerHTML=`<label>Mit wem?</label><select id="to">${others.map(i=>`<option value="${i}" ${i===to?'selected':''}>${esc(S.pl[i].n)}</option>`).join('')}</select>
+<h3>Du gibst</h3>${list(me,'g')}<input id="gm" type="number" min="0" placeholder="Geld €">
+<h3>Du bekommst</h3>${list(to,'w')}<input id="wm" type="number" min="0" placeholder="Geld €"><div class="row"><button id="off">Anbieten</button><button class="sec" id="cl">Schließen</button></div>`;
+$('to').onchange=e=>tradeForm(+e.target.value);$('cl').onclick=()=>$('tr').hidden=true;
+$('off').onclick=()=>{const v=n=>[...document.querySelectorAll(`[name=${n}]:checked`)].map(e=>+e.value);send({t:'offer',to,give:v('g'),want:v('w'),gm:+$('gm').value,wm:+$('wm').value});$('tr').hidden=true}}
+$('game').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+if(b.dataset.a)send(JSON.parse(b.dataset.a));
+if(b.id==='trb')tradeForm();
+if(b.id==='qt'&&confirm('Wirklich aufgeben?'))send({t:'quit'})};
+$('mk').onclick=create;$('jn').onclick=join;
+try{$('name').value=localStorage.getItem('smName')||''}catch(e){}
+</script></body></html>
