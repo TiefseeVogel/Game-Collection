@@ -27,6 +27,14 @@ tr.cur{outline:3px solid var(--accent);outline-offset:-3px}
 .c .nmb{position:absolute;bottom:0;left:0;right:0;background:#000a;color:#fff;font-size:8px;text-align:center;padding:2px 0;white-space:nowrap;overflow:hidden;letter-spacing:.2px}
 .c.back{cursor:default;background:radial-gradient(circle at 30% 20%,#363d44,#12161a 72%);border-color:#000}
 .c.back .nmb{top:5px;bottom:auto;background:none;color:#8fbf5a;font-size:9px;font-weight:800;letter-spacing:1px;text-shadow:0 1px 2px #000}
+.turn-b{position:sticky;top:0;z-index:30;text-align:center;font-weight:800;padding:10px 12px;margin:8px 0;border-radius:var(--r);background:var(--panel);color:var(--muted);border:1px solid var(--line);font-size:15px}
+.turn-b.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-size:20px;animation:tpulse 1.1s ease-in-out infinite}
+@keyframes tpulse{0%,100%{box-shadow:0 0 0 0 #f2b705cc}50%{box-shadow:0 0 0 12px #f2b70500}}
+body.myturn::before{content:"";position:fixed;top:0;left:0;right:0;bottom:0;border:6px solid var(--accent);pointer-events:none;z-index:40;animation:tglow 1.4s ease-in-out infinite}
+@keyframes tglow{50%{opacity:.3}}
+.hand.on{padding:14px 6px 8px;border:3px solid var(--accent);border-radius:12px;background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.c.ok{transform:translateY(-8px);box-shadow:0 0 0 3px var(--accent),0 6px 12px #0008}
+tr.cur{background:color-mix(in srgb,var(--accent) 25%,transparent);font-weight:700}
 @media(max-width:560px){.c{width:62px;height:92px}.c .ix{font-size:15px}.c .ix.lg{font-size:11px}.c .emo{font-size:32px}.c .ix.bl,.c .ix.br{bottom:12px}}
 .tr>div{display:flex;flex-direction:column;align-items:center;font-size:13px}
 .box{text-align:center}
@@ -98,7 +106,7 @@ else{pal=PAL[colr||c.s];t=sp[1];lab=sp[0];emo=sp[2];
 if(colr){sym=symSvg(colr);hi=HI[colr];lab+=' · '+NM[colr]}}
 const col=e&&e.as?null:(colr||c.s);
 const tr=G&&G.trump&&col==G.trump;
-const cl=(mode=='p'?'c pl':mode=='s'?'c':'c'+(mode?'':' dis'))+(sel?' sel':'');
+const cl=(mode=='p'?'c pl':mode=='s'?'c':'c'+(mode?' ok':' dis'))+(sel?' sel':'');
 const oc=mode===true?` onclick="play(${i})"`:mode=='s'?` onclick="selPass(${i})"`:'';
 const ix=q=>`<div class="ix ${q}${String(t).length>2?' lg':''}" style="color:${hi}"><b>${t}</b>${sym}</div>`;
 return `<div class="${cl}" style="background:linear-gradient(180deg,${pal[0]} 0%,${pal[1]} 58%,${pal[3]} 100%)${tr?';box-shadow:0 0 0 3px var(--accent)':''}"${oc}>${art?`<svg class=art viewBox="0 0 70 104" preserveAspectRatio="xMidYMid slice">${art}</svg>`:''}${emo?`<div class=emo>${emo}</div>`:''}${ix('tl')}${ix('tr')}${ix('bl')}${ix('br')}<span class=nmb>${lab}</span></div>`}
@@ -246,7 +254,7 @@ function playX(x){const i=ch;ch=null;act('play',i,x)}
 function selPass(i){ps=i;draw()}
 function sendPass(){if(ps!==null)act('pass',ps)}
 const colBtns=f=>'RGBY'.split('').map(s=>`<button class="suit s${s}" style="background:${SC[s]}" onclick="${f(s)}">${NM[s]}</button>`).join('');
-function draw(){const a=$('app'),E=err?`<p class=err>${esc(err)}</p>`:'';
+function draw0(){const a=$('app'),E=err?`<p class=err>${esc(err)}</p>`:'';
 if(!role){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box><p>Jeder spielt auf seinem eigenen Gerät (3–6 Spieler).</p><input id=nm placeholder="Dein Name" value="${esc(nmv)}"><button onclick="create()">Neues Spiel erstellen</button><hr><input id=cd placeholder="Spiel-Code" maxlength=4 value="${esc(cdv)}" style="text-transform:uppercase"><button onclick="join()">Beitreten</button>${E}</div>
 <div class=box style="text-align:left;font-size:14px"><b>Kurzregeln (Jubiläumsedition):</b> 60 Karten, 3: 20 / 4: 15 / 5: 12 / 6: 10 Runden. Stiche ansagen. Farbe bedienen, Zauberer (Z) gewinnt immer, Narr (N) nie. Richtig: 20 + 10 pro Stich, sonst −10 pro Abweichung. Der Host kann in der Lobby die Sonderkarten (Gestaltenwandler, Drache, Fee, Bombe, Werwolf, Jongleur, Wolke) und die Variante „Plus/Minus Eins“ zuschalten.<br><br><b>Technik:</b> Die Geräte verbinden sich direkt miteinander. Der Ersteller ist Host – schließt er die Seite, pausiert das Spiel und läuft beim erneuten Öffnen weiter.</div>`;return}
 if(!G&&((role=='c'&&seat<0)||(role=='h'&&!(peer&&peer.open)))){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box>Verbinde…<br><button class="sec" onclick="leave()">Abbrechen</button></div>`+E;return}
@@ -262,8 +270,11 @@ if(g.ph!='pass')ps=null;
 const T=g.turn,act=['pick','wolf','bid','play','cl'].includes(g.ph),mine=act&&T==me;
 if(!(mine&&g.ph=='play'))ch=null;
 const waitTxt={pick:'wählt die Trumpffarbe',wolf:'tauscht den Werwolf und bestimmt den Trumpf',bid:'sagt an',play:'spielt eine Karte',cl:'ändert wegen der Wolke die Ansage'};
+const myNow=(act&&mine)||(g.ph=='td'&&g.w==me)||(g.ph=='pass'&&me>=0&&g.pass[me]===null);
+const bt={pick:'wähle die Trumpffarbe',wolf:'tausche den Werwolf',bid:'sag deine Stiche an',play:'spiele eine Karte',cl:'ändere deine Ansage',td:'tippe auf „Weiter“',pass:'wähle eine Karte zum Weitergeben'};
+const banner=myNow?`<div class="turn-b on">👉 DU BIST DRAN – ${bt[g.ph]}</div>`:act?`<div class="turn-b">⏳ ${nm(T)} ist dran…</div>`:g.ph=='td'?`<div class="turn-b">⏳ ${nm(g.w)} muss weiterklicken…</div>`:g.ph=='pass'?`<div class="turn-b">⏳ Warte auf die anderen…</div>`:'';
 const spTxt=(g.sp||'').split('').map(s=>SP[s][2]).join(' ');
-let h=`<div class=top><b>Runde ${g.r}/${g.R}</b><span>Code ${esc(code)}</span></div>${spTxt||g.pm?`<div class=nt>${spTxt?'Sonderkarten: '+spTxt:''}${spTxt&&g.pm?' · ':''}${g.pm?'Plus/Minus Eins':''}</div>`:''}<div class="tb${g.trump=='Y'?' ty':''}" style="background:${g.trump?SC[g.trump]:'#4a5560'}">${g.tc?`<div>${backEl()}</div><div>${cardEl(g.tc,0,'p')}</div>`:''}<div><small>TRUMPF</small><div class=tn>${g.trump?'★ '+NM[g.trump]+' ★':(g.ph=='pick'||g.ph=='wolf')?'Wird gewählt…':'Kein Trumpf'}</div></div></div>`;
+let h=banner+`<div class=top><b>Runde ${g.r}/${g.R}</b><span>Code ${esc(code)}</span></div>${spTxt||g.pm?`<div class=nt>${spTxt?'Sonderkarten: '+spTxt:''}${spTxt&&g.pm?' · ':''}${g.pm?'Plus/Minus Eins':''}</div>`:''}<div class="tb${g.trump=='Y'?' ty':''}" style="background:${g.trump?SC[g.trump]:'#4a5560'}">${g.tc?`<div>${backEl()}</div><div>${cardEl(g.tc,0,'p')}</div>`:''}<div><small>TRUMPF</small><div class=tn>${g.trump?'★ '+NM[g.trump]+' ★':(g.ph=='pick'||g.ph=='wolf')?'Wird gewählt…':'Kein Trumpf'}</div></div></div>`;
 h+=`<div class=tw><table><tr><th>Spieler</th><th>Ansage</th><th>Stiche</th><th>Punkte</th></tr>${g.n.map((n,i)=>`<tr class="${act&&i==T?'cur':''}"><td>${nm(i)}${i==me?' (du)':''}${i==g.dealer?' 🃏':''}${g.off&&g.off[i]?' <small>(offline)</small>':''}</td><td>${g.bids[i]??'–'}</td><td>${g.won[i]}</td><td>${g.sc[i]}</td></tr>`).join('')}</table></div>`;
 if(g.note)h+=`<div class=nt>${esc(g.note)}</div>`;
 if(g.trick.length)h+=`<div class=tr>${g.trick.map(t=>`<div>${cardEl(t.c,0,'p',t)}<small>${nm(t.p)}</small></div>`).join('')}</div>`;
@@ -282,12 +293,15 @@ else if(g.ph=='play'){h+=`<p style="text-align:center"><b>Du bist dran – spiel
 if(ch!==null&&g.hands[me][ch]){const c=g.hands[me][ch];
 h+=`<div class=box><b>${c.s=='S'?'Als was spielst du den Gestaltenwandler?':'Welche Farbe soll '+(c.s=='J'?'der Jongleur':'die Wolke')+' annehmen?'}</b><br>${c.s=='S'?`<button onclick="playX('W')">Zauberer</button><button onclick="playX('N')">Narr</button>`:colBtns(s=>`playX('${s}')`)}<button class="sec" onclick="ch=null;draw()">Abbrechen</button></div>`}}
 if(me>=0){const isP=g.ph=='pass',mp=isP?g.pass[me]:null;
-h+=`<div class=hand>${g.hands[me].map((c,i)=>{let mode,sel=false;
+h+=`<div class="hand${myNow&&(g.ph=='play'||g.ph=='pass')?' on':''}">${g.hands[me].map((c,i)=>{let mode,sel=false;
 if(isP){mode=mp===null?'s':'p';sel=(mp===null?ps:mp)===i}
 else{mode=mine&&g.ph=='play'?ok(me,c):'p';sel=ch===i}
 return cardEl(c,i,mode,null,sel)}).join('')}</div>`}
 else h+='<p style="text-align:center">Du schaust nur zu.</p>';
-a.innerHTML=h+`<div style="text-align:center;margin-top:14px"><button class="sec" onclick="quit()">Verlassen</button>${seat==0?'<button class="danger" onclick="restart()">Neu starten</button>':''}</div>`+(err?`<p class=err>${esc(err)}</p>`:'')}
+a.innerHTML=h+`<div style="text-align:center;margin-top:14px"><button class="sec" onclick="quit()">Verlassen</button>${seat==0?'<button class="danger" onclick="restart()">Neu starten</button>':''}</div>`+(err?`<p class=err>${esc(err)}</p>`:'');return myNow}
+let wasMine=false;
+function turnFx(m){try{document.body.classList.toggle('myturn',m);document.title=m?'👉 Du bist dran! – Wizard':'Wizard Online';if(m&&!wasMine&&navigator.vibrate)navigator.vibrate([180,90,180])}catch(e){}wasMine=m}
+function draw(){turnFx(!!draw0())}
 draw();
 try{const s=JSON.parse(localStorage.getItem('wz')||'null');
 if(s&&s.code&&s.role=='h'){nmv=s.nmv||'';G=s.G||null;PL=(s.PL||[]).map(x=>x==null?undefined:x);OPT=s.OPT||OPT;hostStart(s.code,true);draw()}
