@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring-Solitär</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.page{--page-w:520px}
+#board{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;aspect-ratio:1;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:22%}
+.hole{position:relative;padding:0;min-width:0;border:0;border-radius:50%;background:var(--bg);box-shadow:inset 0 2px 5px #0005}
+.hole:disabled{opacity:1;cursor:default}
+.hole.peg::after{content:"";position:absolute;inset:12%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#8fc0ff,var(--blue) 45%,#143d75);box-shadow:0 3px 5px #0007;transition:transform .12s}
+.hole.sel::after{background:radial-gradient(circle at 35% 30%,#ffe9a3,var(--yellow) 50%,#9a7200);transform:scale(1.12)}
+.hole.target{outline:3px dashed var(--accent);outline-offset:-5px;cursor:pointer}
+.info{display:flex;justify-content:space-between;margin-bottom:10px;font-weight:700;font-variant-numeric:tabular-nums}
+#msg{min-height:3em;margin:12px 0;text-align:center;font-weight:700}
+.actions{display:flex;gap:10px}
+.actions button{flex:1}
+</style>
+</head>
+<body>
+<main class="page">
+  <a class="backlink" href="index.html">← Startseite</a>
+  <h1>Spring-Solitär</h1>
+  <div class="info"><span id="left"></span><span id="best"></span></div>
+  <div id="board" aria-label="Spielbrett"></div>
+  <p id="msg" role="status"></p>
+  <div class="actions">
+    <button type="button" class="sec" id="undo">Rückgängig</button>
+    <button type="button" id="new">Neues Spiel</button>
+  </div>
+  <p class="small">Springe mit einer Kugel waagrecht oder senkrecht über eine Nachbarkugel in ein leeres Loch. Die übersprungene Kugel wird entfernt. Ziel: Am Ende bleibt nur eine übrig, am besten in der Mitte.</p>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const valid = (r,c) => r>=0 && r<7 && c>=0 && c<7 && ((r>1&&r<5) || (c>1&&c<5));
+let pegs, sel, history, best = 0;
+try { best = +localStorage.getItem('solitaerBest') || 0; } catch(e) {}
+const holes = [];
+
+for (let i=0;i<49;i++) {
+  const r = Math.floor(i/7), c = i%7;
+  const el = document.createElement(valid(r,c) ? 'button' : 'div');
+  if (valid(r,c)) {
+    el.type = 'button';
+    el.onclick = () => tap(i);
+    holes[i] = el;
+  }
+  $('board').appendChild(el);
+}
+
+// Alle erlaubten Sprünge einer Kugel
+function moves(from) {
+  const r = Math.floor(from/7), c = from%7, list = [];
+  for (const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    const over = (r+dr)*7+c+dc, to = (r+2*dr)*7+c+2*dc;
+    if (valid(r+2*dr,c+2*dc) && pegs[from] && pegs[over] && !pegs[to]) list.push({from,over,to});
+  }
+  return list;
+}
+
+function tap(i) {
+  const m = sel>=0 && moves(sel).find(x => x.to===i);
+  if (m) {
+    history.push(pegs.slice());
+    pegs[m.from] = pegs[m.over] = false;
+    pegs[m.to] = true;
+    sel = moves(i).length ? i : -1;   // Kettensprung bleibt ausgewählt
+  } else if (pegs[i]) {
+    sel = sel===i ? -1 : i;
+  }
+  render();
+}
+
+function render() {
+  const targets = sel>=0 ? moves(sel).map(m => m.to) : [];
+  holes.forEach((el,i) => {
+    el.className = 'hole' + (pegs[i]?' peg':'') + (i===sel?' sel':'') + (targets.includes(i)?' target':'');
+    el.disabled = !pegs[i] && !targets.includes(i);
+    el.setAttribute('aria-label', `Zeile ${Math.floor(i/7)+1}, Spalte ${i%7+1}: ${pegs[i]?'Kugel':'leer'}`);
+  });
+  const n = holes.filter((el,i) => pegs[i]).length;
+  const over = !holes.some((el,i) => moves(i).length);
+  let text = sel>=0 && !targets.length ? 'Diese Kugel kann nicht springen.' : '';
+  if (over) {
+    if (!best || n<best) { best = n; try { localStorage.setItem('solitaerBest',n); } catch(e) {} }
+    text = n===1 ? (pegs[24] ? '🏆 Perfekt! Die letzte Kugel liegt in der Mitte.' : '🎉 Geschafft! Nur eine Kugel übrig.')
+                 : `Keine Züge mehr. ${n} Kugeln übrig.`;
+  }
+  $('left').textContent = `Kugeln: ${n}`;
+  $('best').textContent = `Bestwert: ${best || '–'}`;
+  $('msg').textContent = text;
+  $('undo').disabled = !history.length;
+}
+
+function newGame() {
+  pegs = holes.map(() => true);
+  pegs[24] = false;
+  sel = -1; history = [];
+  render();
+}
+$('new').onclick = newGame;
+$('undo').onclick = () => { pegs = history.pop(); sel = -1; render(); };
+newGame();
+</script>
+</body>
+</html>
