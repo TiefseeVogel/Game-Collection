@@ -1,236 +1,104 @@
-/* ==========================================================================
-   Gemeinsames Design für alle Spiele
-   Eingebunden mit: <link rel="stylesheet" href="style.css">
-   Spielspezifisches (Karten, Bretter, Felder) bleibt in der jeweiligen Datei
-   und nutzt die Variablen von hier.
-   ========================================================================== */
+/* Gemeinsames Design: handgezeichnet, Dark Mode.
+   Spielspezifisches bleibt in der jeweiligen HTML-Datei. */
+@import url("https://fonts.googleapis.com/css2?family=Amatic+SC:wght@700&family=Patrick+Hand&display=swap");
 
-:root {
-  /* Flächen und Text */
-  --bg: #eef1f4;
-  --panel: #ffffff;
-  --ink: #17212b;
-  --muted: #5d6b79;
-  --line: #cdd5dd;
-  --line-strong: #17212b;
-
-  /* Akzent und Zustände */
-  --accent: #f2b705;
-  --accent-ink: #17212b;
-  --focus: #1d5fd1;
-  --danger: #c62d2d;
-  --danger-ink: #ffffff;
-  --ok: #1d7a56;
-  --err: #b3261e;
-
-  /* Spielfarben (Karten, Spielfiguren) */
-  --red: #d8372f;
-  --yellow: #f2b705;
-  --green: #2e9e57;
-  --blue: #2468c4;
-
-  /* Form */
-  --r: 6px;
+/* html:root schlägt die :root-Werte in den Spieldateien, immer dunkel */
+html:root {
+  --bg: #15171a; --panel: #1d2024; --ink: #ecebe6; --muted: #a5a8ab;
+  --line: #62676d; --line-strong: #dedcd5;
+  --accent: #ecebe6; --accent-ink: #15171a; --focus: #8fbaff;
+  --danger: #e06a62; --danger-ink: #15171a; --ok: #82d8ad; --err: #ff968c;
+  --red: #d8372f; --yellow: #f2b705; --green: #2e9e57; --blue: #2468c4;
+  /* Sudoku-Felder */
+  --given: #2c3035; --rel: #252a30; --peer: #252a30; --same: #5b4b1b;
+  --sel: #2b5071; --bad: #5a2622; --err-bg: #5a2622;
+  /* wackelige "Stift"-Ecken */
+  --r: 14px 4px 12px 5px / 5px 12px 4px 14px;
+  --pill: 255px 22px 225px 22px / 22px 225px 22px 255px;
+  --hand: "Patrick Hand", "Comic Sans MS", cursive;
+  --title: "Amatic SC", "Patrick Hand", cursive;
   --page-w: 560px;
-
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12171c;
-    --panel: #1a2128;
-    --ink: #e6ebf0;
-    --muted: #93a1af;
-    --line: #2e3944;
-    --line-strong: #c9d5e0;
-    --focus: #6fa3ff;
-    --err: #ff8f84;
-    --ok: #72d6a9;
-    color-scheme: dark;
-  }
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden], .hidden { display: none !important; }
-
 html { background: var(--bg); }
-body {
-  margin: 0;
-  min-height: 100vh;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, -apple-system, sans-serif;
-  font-size: 16px;
-  line-height: 1.45;
-}
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 17px/1.45 var(--hand); }
 
-/* Seitenrahmen */
-.page {
-  max-width: var(--page-w);
-  margin: 0 auto;
-  padding: 16px 16px 48px;
-  padding-left: max(16px, env(safe-area-inset-left));
-  padding-right: max(16px, env(safe-area-inset-right));
-}
+.page { max-width: var(--page-w); margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }
 .page.wide { --page-w: 980px; }
 .page.narrow { --page-w: 520px; }
 
-/* Zurück-Link */
-.backlink {
-  display: block;
-  width: fit-content;
-  margin-bottom: 14px;
-  padding: 8px 14px;
-  background: var(--panel);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  font-weight: 600;
-  text-decoration: none;
-}
-.backlink:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
-
-/* Überschriften */
-h1 {
-  margin: 0 0 18px;
-  padding-bottom: 6px;
-  display: inline-block;
-  font-size: 2rem;
-  line-height: 1.1;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  border-bottom: 4px solid var(--accent);
-}
-h2 { margin: 0 0 8px; font-size: 1.25rem; line-height: 1.2; font-weight: 700; }
-h3 { margin: 0 0 6px; font-size: 1.05rem; font-weight: 700; }
+h1, h2, h3, .gametitle { font-family: var(--title); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+h1 { display: inline-block; margin: 0 0 18px; padding: 0 14px 4px; font-size: 2.7rem; line-height: 1.1; border-bottom: 3px solid var(--ink); border-radius: 0 0 50% 50% / 0 0 10px 8px; }
+h2 { margin: 0 0 8px; font-size: 1.9rem; line-height: 1.2; }
+h3 { margin: 0 0 6px; font-size: 1.55rem; }
 .sub { margin: -6px 0 16px; color: var(--muted); }
-.small { font-size: .875rem; color: var(--muted); }
+.small { font-size: .9rem; color: var(--muted); }
 
-/* Panel */
-.box {
-  margin: 12px 0;
-  padding: 16px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-}
+/* Gezeichneter Rahmen: Kontur plus versetzter zweiter Strich */
+.box, html .games, .overlay > .box { background: var(--panel); border: 2px solid var(--ink); border-radius: var(--r); box-shadow: 3px 3px 0 -1px var(--bg), 3px 3px 0 0 var(--line); }
+.box { margin: 14px 0; padding: 16px; }
 .box > :first-child { margin-top: 0; }
 .box > :last-child { margin-bottom: 0; }
 
-/* Formularelemente */
-label { display: block; margin: 0 0 4px; font-size: .875rem; color: var(--muted); }
-input[type="text"], input:not([type]), input[type="search"], select {
-  width: 100%;
-  padding: 10px 12px;
-  font: inherit;
-  color: var(--ink);
-  background: var(--bg);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r);
-}
+label { display: block; margin: 0 0 4px; font-size: .95rem; color: var(--muted); }
+input[type="text"], input:not([type]), input[type="search"], select { width: 100%; padding: 10px 12px; font: inherit; color: var(--ink); background: var(--bg); border: 2px solid var(--line-strong); border-radius: var(--r); }
 input::placeholder { color: var(--muted); opacity: 1; }
 
-/* Buttons: Standard = gelb, .sec = Umriss, .danger = rot */
-button {
-  font: inherit;
-  font-weight: 700;
-  color: var(--accent-ink);
-  background: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: var(--r);
-  padding: 10px 16px;
-  cursor: pointer;
+/* Buttons wie im Bild: Doppelkontur. Spielfelder (.cell) ausgenommen */
+button { font: inherit; cursor: pointer; }
+button:not(.cell), .backlink {
+  color: var(--ink); background: var(--panel);
+  border: 2px solid var(--ink); border-radius: var(--pill);
+  box-shadow: inset 0 0 0 3px var(--panel), inset 0 0 0 4px var(--line);
+  padding: 10px 18px; font-weight: 400; text-transform: uppercase; letter-spacing: .06em;
 }
-button:hover:not(:disabled) { filter: brightness(.95); }
-button:disabled { opacity: .4; cursor: not-allowed; }
-button.sec {
-  color: var(--ink);
-  background: transparent;
-  border-color: var(--line-strong);
-}
-button.sec:hover:not(:disabled) { filter: none; background: color-mix(in srgb, var(--accent) 14%, transparent); }
-button.sec[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-button.danger { color: var(--danger-ink); background: var(--danger); border-color: var(--danger); }
+button:not(.cell):hover:not(:disabled), .backlink:hover { background: #30343a; }
+button:not(.cell):active:not(:disabled) { transform: translate(1px, 2px); }
+button:disabled:not(.cell) { opacity: .4; cursor: not-allowed; }
+button.sec:not(.cell) { background: transparent; box-shadow: none; }
+button.sec[aria-pressed="true"] { background: var(--ink); color: var(--accent-ink); }
+button.danger:not(.cell) { color: var(--err); border-color: var(--err); }
 button.block { display: block; width: 100%; }
-
-/* Fokus */
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-/* Anordnung */
+.backlink { display: block; width: fit-content; margin-bottom: 14px; padding: 6px 18px; text-decoration: none; }
+
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .stack > * + * { margin-top: 10px; }
+.code { display: block; margin: 8px 0; padding: 6px 0 6px .25em; text-align: center; font-size: 2.3rem; letter-spacing: .25em; background: var(--bg); border: 2px dashed var(--line-strong); border-radius: var(--r); }
+.dot { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; vertical-align: -2px; box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--line-strong); }
+.err { color: var(--err); }
+.msg { min-height: 1.4em; margin-top: 10px; color: var(--err); font-size: .95rem; }
 
-/* Raumcode */
-.code {
-  display: block;
-  margin: 8px 0;
-  padding: 8px 0 8px .25em;
-  text-align: center;
-  font-size: 2.2rem;
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: .25em;
-  font-variant-numeric: tabular-nums;
-  background: var(--bg);
-  border-bottom: 4px solid var(--accent);
-  border-radius: var(--r);
-}
-
-/* Spielerpunkt, Fehlertext, Statuszeile */
-.dot {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  vertical-align: -2px;
-  box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--line-strong);
-}
-.err { color: var(--err); font-weight: 600; }
-.msg { min-height: 1.4em; margin-top: 10px; color: var(--err); font-size: .9rem; }
-
-/* Spielerliste und Chips */
 .plist { list-style: none; margin: 8px 0; padding: 0; }
-.plist li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.plist li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 2px dashed var(--line); }
 .plist li:last-child { border-bottom: 0; }
 .plist .off, .off { opacity: .45; }
-.chip {
-  display: flex; align-items: center; gap: 6px;
-  padding: 6px 10px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  font-size: .9rem;
-}
-.chip.me { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.chip { display: flex; align-items: center; gap: 6px; padding: 5px 14px; background: var(--panel); border: 2px solid var(--line); border-radius: var(--pill); }
+.chip.me { border-color: var(--ink); }
+.turn { border-color: var(--ink) !important; box-shadow: inset 0 0 0 2px var(--ink); }
 
-/* Hinweis über dem Spiel (wer ist dran) */
-.turn { border-color: var(--accent) !important; box-shadow: inset 0 0 0 2px var(--accent); }
-
-/* Overlay und Toast */
-.overlay {
-  position: fixed; inset: 0; z-index: 50;
-  display: flex; align-items: center; justify-content: center;
-  padding: 20px;
-  background: rgba(10, 16, 22, .65);
-}
+.overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(5, 6, 8, .75); }
 .overlay > .box { width: 100%; max-width: 380px; margin: 0; }
-.toast, #toast {
-  position: fixed; left: 50%; bottom: 20px; z-index: 60;
-  transform: translateX(-50%);
-  max-width: 90vw;
-  padding: 10px 16px;
-  background: var(--ink);
-  color: var(--bg);
-  border-radius: var(--r);
-  font-size: .9rem;
-  font-weight: 600;
-}
+.toast, #toast { position: fixed; left: 50%; bottom: 20px; z-index: 60; transform: translateX(-50%); max-width: 90vw; padding: 10px 18px; background: var(--ink); color: var(--bg); border-radius: var(--pill); }
 
-@media (max-width: 560px) {
-  h1 { font-size: 1.7rem; }
-}
+/* Startseite: Menüknöpfe mit rundem Symbol wie im Bild */
+html .games { background: none; border: 0; box-shadow: none; }
+html .games li { border: 0; margin-bottom: 12px; }
+html .games a { display: grid; grid-template-columns: 52px 1fr; column-gap: 12px; align-items: center; padding: 8px 20px 8px 8px; background: var(--panel); border: 2px solid var(--ink); border-radius: 40px 18px 36px 20px / 30px 36px 24px 38px; }
+html .games a:hover { background: #30343a; }
+html .games a::before { content: "★"; grid-row: span 2; display: grid; place-content: center; width: 52px; height: 52px; font-size: 1.7rem; border: 2px solid var(--ink); border-radius: 50%; box-shadow: inset 0 0 0 3px var(--panel), inset 0 0 0 4px var(--line); }
+html .games a[href="wizard.html"]::before { content: "✦"; }
+html .games a[href="dos.html"]::before { content: "♠"; }
+html .games a[href$="sudoku.html"]::before { content: "#"; }
+html .games a[href="tictactoe.html"]::before { content: "✕"; }
+html .games a[href="menschaergerdichnicht.html"]::before { content: "⚄"; }
+html .games .name { font-family: var(--title); font-size: 1.7rem; text-transform: uppercase; line-height: 1.1; }
+
+@media (max-width: 560px) { h1 { font-size: 2.3rem; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
