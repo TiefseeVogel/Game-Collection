@@ -37,7 +37,7 @@
 @media(max-width:560px){.card{width:54px;height:80px;font-size:20px}.card.big{width:70px;height:104px}}
 </style></head><body>
 <div class="page wide"><a class="backlink" href="index.html">← Startseite</a>
-<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-27</div>
+<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-31</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 /* Hell: rot/gelb/grün/blau – Dunkel: pink/türkis/orange/lila. Werte: 1-9, D=Zieh, R=Retour, S=Aussetzen, F=Flip, W=Farbwahl, X=Farbwahl+Zieh */
@@ -78,12 +78,12 @@ function newDeck(mode){
   if(mode==='classic'){for(const c of 'rygb'){a.push({c,v:'0'});for(const v of '123456789DRS')a.push({c,v},{c,v})}for(let i=0;i<4;i++)a.push({c:'k',v:'W'},{c:'k',v:'X'})}
   else{for(const c of 'rygb')for(const v of '123456789DRSA')a.push({c,v},{c,v});for(let i=0;i<4;i++)a.push({c:'k',v:'W'},{c:'k',v:'E'});a.push({c:'k',v:'Q'})}
   return shuffle(a).map(l=>({l,d:l}))}
-function hostInit(){G={ph:'lobby',mode:'classic',side:'c',pl:[{name:myName,hand:[],score:0,conn:null,uno:false,gone:false,bot:false,emo:''}],deck:[],disc:[],cr:[],used:[],b1:0,b2:0,drew:false,need:0,cur:0,dir:1,col:'r',drawn:null,pend:null,vuln:-1,log:[],dealer:-1,rnd:0,win:-1,over:false}}
+function hostInit(){G={ph:'lobby',mode:'classic',side:'c',pl:[{name:myName,hand:[],score:0,conn:null,uno:false,gone:false,bot:false,emo:''}],deck:[],disc:[],stk:0,cr:[],used:[],b1:0,b2:0,drew:false,need:0,cur:0,dir:1,col:'r',drawn:null,pend:null,vuln:-1,log:[],dealer:-1,rnd:0,win:-1,over:false}}
 const n=()=>G.pl.length;
 const nx=(i,s=1)=>((i+G.dir*s)%n()+n())%n();
 const lg=m=>{G.log.push(m);if(G.log.length>8)G.log.shift()};
 const topCard=()=>G.disc[G.disc.length-1];
-const ok=c=>{const f=F(c);return f.c==='k'||G.col==='k'||f.c===G.col||f.v===F(topCard()).v};
+const ok=c=>{const f=F(c);if(G.stk>0)return f.v==='D';return f.c==='k'||G.col==='k'||f.c===G.col||f.v===F(topCard()).v};
 const okc=c=>typeof c==='string'&&c.length===1&&SD[G.side].includes(c);
 function pull(){if(!G.deck.length){const t=G.mode==='dos'?null:G.disc.pop();G.deck=shuffle(G.disc);G.disc=t?[t]:[]}return G.deck.pop()}
 function drw(i,k){const p=G.pl[i];for(let j=0;j<k;j++){const c=pull();if(!c)break;p.hand.push(c)}p.uno=false}
@@ -92,7 +92,8 @@ function flip(){G.side=G.side==='l'?'d':'l';G.disc.reverse();G.deck.reverse();G.
 function hit(i,k){let tot=0;for(let j=0;j<k;j++){const r=Math.random(),c=r<.35?0:r<.6?1:r<.78?2:r<.89?3:r<.96?4:6;tot+=c;drw(i,c)}
   lg(G.pl[i].name+' drückt den Launcher '+k+'× und bekommt '+tot+' Karte'+(tot===1?'':'n'))}
 const dN={c:2,l:1,d:5,e:2};
-function penD(j,ps){if(ps==='e')hit(j,2);else{drw(j,dN[ps]);lg(G.pl[j].name+' zieht '+dN[ps]+' und setzt aus')}}
+function penS(j,ps,cnt){if(ps==='e')hit(j,2*cnt);else{drw(j,dN[ps]*cnt);lg(G.pl[j].name+' zieht '+dN[ps]*cnt+' und setzt aus')}}
+function penD(j,ps){penS(j,ps,1)}
 function dopts(f,col){const C=['r','y','g','b'];
   if(f.v==='W'){if(f.fx)return [[2,f.c]];return (col?[col]:C).map(c=>[2,c])}
   if(f.v==='N')return [1,2,3,4,5,6,7,8,9,10].map(k=>[k,f.c]);return [[+f.v,f.c]]}
@@ -158,9 +159,9 @@ function botDos(){const i=G.cur,p=G.pl[i];if(p.hand.length<=3)p.uno=true;
   act(i,G.drew?{t:'dpass'}:{t:'ddraw'})}
 function startRound(){
   if(G.over){G.pl.forEach(p=>p.score=0);G.over=false;G.rnd=0;G.dealer=-1}
-  G.rnd++;G.deck=newDeck(G.mode);G.disc=[];G.dir=1;G.side=G.mode==='flip'?'l':G.mode==='extreme'?'e':G.mode==='dos'?'s':'c';G.drawn=null;G.pend=null;G.vuln=-1;G.win=-1;G.dealer=(G.dealer+1)%n();
+  G.rnd++;G.deck=newDeck(G.mode);G.disc=[];G.stk=0;G.dir=1;G.side=G.mode==='flip'?'l':G.mode==='extreme'?'e':G.mode==='dos'?'s':'c';G.drawn=null;G.pend=null;G.vuln=-1;G.win=-1;G.dealer=(G.dealer+1)%n();
   G.pl.forEach(p=>{p.hand=[];p.uno=false});for(let k=0;k<7;k++)G.pl.forEach((p,i)=>drw(i,1));
-  if(G.mode==='dos'){G.cr=[G.deck.pop(),G.deck.pop()];G.used=[];G.b1=0;G.b2=0;G.drew=false;G.need=0;G.col='k';G.cur=nx(G.dealer);G.ph='play';
+  if(G.mode==='dos'){G.cr=[];while(G.cr.length<2){const c=G.deck.pop();if(F(c).v==='W')G.deck.unshift(c);else G.cr.push(c)}G.used=[];G.b1=0;G.b2=0;G.drew=false;G.need=0;G.col='k';G.cur=nx(G.dealer);G.ph='play';
     lg('Runde '+G.rnd+' – '+G.pl[G.dealer].name+' gibt, '+G.pl[G.cur].name+' beginnt');return}
   let c;for(;;){c=G.deck.pop();if('XFEQA'.includes(c.l.v))G.deck.unshift(c);else break}
   G.disc.push(c);const f=c.l,s=nx(G.dealer);G.col=f.c;G.cur=s;G.ph='play';
@@ -171,7 +172,7 @@ function startRound(){
   else if(f.v==='W')G.ph='pick';
 }
 function roundEnd(i,f,ps){
-  if(f.v==='D')penD(nx(i),ps);
+  if(f.v==='D'){penS(nx(i),ps,G.stk+1);G.stk=0}
   else if(f.v==='X'){if(ps==='d')drawUntil(nx(i),G.col);else drw(nx(i),ps==='c'?4:2)}
   else if(f.v==='Q')hit(nx(i),4);
   let pts=0;G.pl.forEach((p,j)=>{if(j!==i)p.hand.forEach(h=>pts+=val(F(h),G.side))});
@@ -202,6 +203,7 @@ function act(i,m){
   if(G.ph==='target'&&i===G.cur&&m.t==='target'){const j=m.p;if(!Number.isInteger(j)||j===i||j<0||j>=n())return;lg(p.name+' zielt auf '+G.pl[j].name);hit(j,1);G.ph='play';G.cur=nx(i);return}
   if(G.mode==='dos'){dosAct(i,m);return}
   if(G.ph!=='play'||i!==G.cur)return;
+  if(m.t==='draw'&&G.drawn===null&&G.stk>0){G.vuln=-1;const c2=G.stk;G.stk=0;penS(i,G.side,c2);G.cur=nx(i);return}
   if(m.t==='draw'&&G.drawn===null){G.vuln=-1;if(G.mode==='extreme'){hit(i,1);G.cur=nx(i);return}const c=pull();
     if(!c){G.cur=nx(i);return}
     p.hand.push(c);p.uno=false;lg(p.name+' zieht eine Karte');
@@ -225,14 +227,14 @@ function act(i,m){
     const t=nx(i);
     if(f.v==='S'){if(ps==='l'){lg(G.pl[t].name+' setzt aus');G.cur=nx(i,2)}else{lg('Alle anderen setzen aus');G.cur=i}}
     else if(f.v==='R'){G.dir*=-1;lg('Richtungswechsel: es geht jetzt '+(G.dir>0?'vorwärts':'rückwärts')+' weiter');G.cur=n()===2?i:nx(i)}
-    else if(f.v==='D'){penD(t,ps);G.cur=nx(i,2)}
+    else if(f.v==='D'){G.stk++;G.cur=t;lg('Zieh-Stapel: '+(ps==='e'?G.stk*2+'× Launcher':dN[ps]*G.stk+' Karten')+' für '+G.pl[t].name+' – weitergeben oder ziehen')}
     else if(f.v==='Q'){hit(t,4);G.cur=nx(i,2)}
     else if(f.v==='E'){G.ph='target'}
     else if(f.v==='X'){G.pend={from:i,to:t,had};G.ph='chal';G.cur=t}
     else G.cur=t;
   }
 }
-function mkView(i){return{ph:G.ph,me:i,mode:G.mode,side:G.side,cr:G.cr.map(F),used:G.used,need:G.need,drew:G.drew,hand:G.pl[i].hand.map(F),pl:G.pl.map(p=>({name:p.name,n:p.hand.length,score:p.score,gone:p.gone,uno:p.uno,emo:p.emo,bot:p.bot})),
+function mkView(i){return{ph:G.ph,me:i,mode:G.mode,side:G.side,stk:G.stk,cr:G.cr.map(F),used:G.used,need:G.need,drew:G.drew,hand:G.pl[i].hand.map(F),pl:G.pl.map(p=>({name:p.name,n:p.hand.length,score:p.score,gone:p.gone,uno:p.uno,emo:p.emo,bot:p.bot})),
   top:G.disc.length?F(topCard()):null,col:G.col,cur:G.cur,dir:G.dir,drawn:G.drawn,pend:G.pend&&{from:G.pend.from,to:G.pend.to},vuln:G.vuln,log:G.log,win:G.win,over:G.over,code,deck:G.deck.length}}
 function bcast(){G.pl.forEach((p,i)=>{const v=mkView(i);if(i===0){view=v;render()}else if(p.conn&&p.conn.open)p.conn.send({t:'st',v})});auto()}
 function addBot(){if(G.ph!=='lobby'||n()>=(G.mode==='dos'?4:10))return;const used=G.pl.map(p=>p.name);const free=BOTN.filter(x=>!used.includes('🤖 '+x));
@@ -307,7 +309,7 @@ const ICO={
 const CAP={R:'RETOUR',F:'FLIP'};
 const inner=(f,s)=>{const cp=(CAPX[s]&&CAPX[s][f.v])||CAP[f.v];return (ICO[f.v]||LB[s][f.v]||f.v)+(cp?`<small>${cp}</small>`:'')};
 const cardHtml=(f,s,extra='',attr='')=>`<div class="card c-${f.c} ${s==='d'?'dk':''} ${extra}" style="background:${bgOf(f,s)}" title="${esc(desc(f,s))}" ${attr}>${inner(f,s)}</div>`;
-const okv=f=>f.c==='k'||view.col==='k'||f.c===view.col||f.v===view.top.v;
+const okv=f=>view.stk>0?f.v==='D':(f.c==='k'||view.col==='k'||f.c===view.col||f.v===view.top.v);
 function dosHand(i){const v=view;if(v.cur!==v.me)return;
   if(v.ph==='bonus'){send({t:'lay',i});return}
   if(v.ph!=='play')return;
@@ -348,6 +350,8 @@ function render(){
   else if(ph==='pick')status=myTurn?'Wähle die Startfarbe.':`${esc(v.pl[v.cur].name)} wählt die Startfarbe …`;
   else status=myTurn?(v.drawn!==null?'Du hast gezogen – lege die Karte oder passe.':(v.mode==='extreme'?'Du bist dran – lege eine Karte oder drücke den Launcher (🚀 links).':'Du bist dran.')):`${esc(v.pl[v.cur].name)} ist dran.`;
   const mine=myTurn&&ph!=='end';
+  if(v.mode!=='dos'&&v.stk>0&&ph==='play'){const amt=v.side==='e'?`${v.stk*2}× Launcher`:`${(({c:2,l:1,d:5})[v.side])*v.stk} Karten`;
+    status=myTurn?`Gib die Strafe weiter (nur Zieh-Karte legen) oder nimm sie: ${amt}.`:`${esc(v.pl[v.cur].name)} muss ${amt} nehmen oder weitergeben.`}
   if(v.mode==='dos'){
     if(ph==='end'){}
     else if(ph==='bonus')status=myTurn?`Lege ${v.need} Bonuskarte${v.need===1?'':'n'} aus deiner Hand in die Mitte (Karte antippen).`:`${esc(v.pl[v.cur].name)} legt Bonuskarten …`;
