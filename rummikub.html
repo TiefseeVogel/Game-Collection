@@ -6,7 +6,7 @@
 <style>
 .page{--page-w:860px}
 .tiles{display:flex;flex-wrap:wrap;gap:3px}
-#app .t{width:34px;min-width:0;margin:0;;height:48px;padding:0;background:#fbf6e6;border:1px solid #b9ae8c;border-bottom:4px solid #b9ae8c;border-radius:5px;font-size:20px;font-weight:800}
+#app .t{width:34px;min-width:0;margin:0;box-shadow:none;letter-spacing:0;height:48px;padding:0;background:#fbf6e6;border:1px solid #b9ae8c;border-bottom:4px solid #b9ae8c;border-radius:5px;font-size:20px;font-weight:800}
 #app .t.last{box-shadow:0 0 0 3px #19c3ff;margin:0 3px}
 #app .t.sel{outline:3px solid var(--focus);transform:translateY(-5px)}
 #app .t.new{background:#ffe9a0}
@@ -22,12 +22,12 @@
 .rack.me{box-shadow:0 0 0 5px #ffd400}
 #app .emos{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 40px}
 #app .emos button{font-size:22px;padding:4px 8px;min-width:0;margin:0;background:#fff;border:1px solid #888}
-#toast{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#fff;color:#000;border:2px solid #000;border-radius:20px;padding:8px 16px;font-size:22px;white-space:nowrap;z-index:9}
+#toast{top:10px;bottom:auto;font-size:22px;white-space:nowrap}
 #toast:empty{display:none}
 .ver{position:fixed;right:6px;bottom:4px;font-size:11px;background:#fff;color:#000;padding:1px 5px;border-radius:4px}
 </style></head><body>
 <div class="page"><a class="backlink" href="index.html">← Startseite</a><h1>Rummikub</h1><div id="app"></div></div>
-<div id="toast" role="status"></div><div class="ver">Version 2027-01-01-19-46</div>
+<div id="toast" role="status"></div><div class="ver">Version 2027-01-01-20-09</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 'use strict';
