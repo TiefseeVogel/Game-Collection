@@ -7,8 +7,7 @@
 .page{--page-w:860px}
 .tiles{display:flex;flex-wrap:wrap;gap:3px}
 #app .t{width:34px;min-width:0;margin:0;;height:48px;padding:0;background:#fbf6e6;border:1px solid #b9ae8c;border-bottom:4px solid #b9ae8c;border-radius:5px;font-size:20px;font-weight:800}
-#app .t.last{position:relative;box-shadow:0 0 0 3px #19c3ff;margin:0 3px 12px}
-#app .t.last::after{content:'neu';position:absolute;left:0;right:0;top:100%;margin-top:5px;font-size:11px;line-height:1;color:#fff}
+#app .t.last{box-shadow:0 0 0 3px #19c3ff;margin:0 3px}
 #app .t.sel{outline:3px solid var(--focus);transform:translateY(-5px)}
 #app .t.new{background:#ffe9a0}
 .felt{background:#1f6b4f;border-radius:var(--r);padding:10px;min-height:170px;display:flex;flex-wrap:wrap;gap:12px;align-content:flex-start;margin:10px 0}
@@ -18,7 +17,7 @@
 .rack{background:#a8763f;border-radius:var(--r);padding:12px 8px;margin:10px 0}
 .pl{display:flex;flex-wrap:wrap;gap:6px}
 </style></head><body>
-<div class="page"><a class="backlink" href="index.html">← Startseite</a><h1>Rummikub</h1><p class="small">Version 2027-01-01-16-29</p><div id="app"></div></div>
+<div class="page"><a class="backlink" href="index.html">← Startseite</a><h1>Rummikub</h1><p class="small">Version 2027-01-01-16-33</p><div id="app"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 'use strict';
@@ -198,7 +197,7 @@ function move(k){
 }
 
 /* Anzeige */
-const tile=t=>`<button class="t${sel.has(t)?' sel':''}${V.hand.includes(t)&&!hand.includes(t)?' new':''}${t===V.last?' last':''}" style="color:${joker(t)?'#7a3fa0':COL[col(t)]}" aria-label="${t===V.last?'Zuletzt gezogen: ':''}${joker(t)?'Joker':CN[col(t)]+' '+num(t)}" onclick="tap(${t})">${joker(t)?'☺':num(t)}</button>`;
+const tile=t=>`<button class="t${sel.has(t)?' sel':''}${V.hand.includes(t)&&!hand.includes(t)?' new':''}${t===V.last&&hand.includes(t)?' last':''}" style="color:${joker(t)?'#7a3fa0':COL[col(t)]}" aria-label="${t===V.last&&hand.includes(t)?'Zuletzt gezogen: ':''}${joker(t)?'Joker':CN[col(t)]+' '+num(t)}" onclick="tap(${t})">${joker(t)?'☺':num(t)}</button>`;
 function render(){
   const A=$('#app'),E=`<div class="msg" id="err">${esc(err)}</div>`;
   if(!V){let n='';try{n=localStorage.getItem('rkName')||''}catch(e){}
