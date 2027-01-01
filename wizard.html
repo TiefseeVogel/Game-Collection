@@ -4,6 +4,7 @@
 <title>Wizard Online</title>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>window.Peer||document.write('<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"><\/script>')</script>
+<script src="netconfig.js"></script>
 <link rel="stylesheet" href="style.css">
 <style>
 .page{--page-w:760px}
@@ -93,11 +94,12 @@ const OD=[['S','Gestaltenwandler','Wird beim Ausspielen zum Zauberer oder zum Na
 ['J','Jongleur','Wert 7½ in frei gewählter Farbe. Nach dem Stich geben alle eine Karte nach links weiter.'],
 ['C','Wolke','Wert 9¾ in frei gewählter Farbe. Wer sie im Stich hat, ändert am Rundenende seine Ansage um ±1.']];
 let G=null,peer=null,conns={},hostConn=null,role='',code='',seat=-1,PL=[],err='',nmv='',cdv='',rt=null,tries=0;
-let jt=null,OPT={S:0,DF:0,O:0,V:0,J:0,C:0,pm:0},ch=null,ps=null;
+let jt=null,stg=0,dgTxt='',OPT={S:0,DF:0,O:0,V:0,J:0,C:0,pm:0},ch=null,ps=null;
 const PFX='wizard-spiel-';
 /* STUN + TURN-Relays: nötig, wenn Geräte in verschiedenen Netzen (z. B. Mobilfunk) sind */
-const PC={debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
+const PC0={debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
 {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]}};
+const PC=window.PEER_NETCFG?{debug:0}:PC0;
 const M=()=>G?G.ids.indexOf(seat):-1,nm=i=>esc(G.n[i]);
 function cardEl(c,i,mode,e,sel){
 const sp=SP[c.s];let pal,t,lab,hi='#fff',sym='',emo='',art='';
@@ -135,6 +137,7 @@ else if(tries++<8){err='Verbinde neu…';draw();rt=setTimeout(()=>hostStart(c,tr
 else reset('Der Raum-Code ist noch belegt. Bitte ein neues Spiel erstellen.')}
 else if(['network','disconnected','socket-error','socket-closed','server-error'].includes(e.type)){err='Verbindung zum Vermittlungsserver gestört…';draw()}
 else{err='Verbindungsfehler: '+e.type;draw()}})}
+function diag(){try{nmv=$('nm').value;cdv=$('cd').value}catch(e){}dgTxt='Teste … (bis 7 Sekunden)';draw();(window.netDiag?netDiag():Promise.resolve('netconfig.js wurde nicht geladen – Datei hochladen.')).then(t=>{dgTxt=t;draw()})}
 function create(){nmv=$('nm').value.trim()||'Spieler 1';PL=[nmv];G=null;conns={};err='';hostStart(mkId(),false);draw()}
 function onConn(conn){conn.on('data',m=>hostMsg(conn,m));conn.on('close',()=>gone(conn));conn.on('error',()=>gone(conn))}
 const seatOf=conn=>Object.keys(conns).map(Number).find(k=>conns[k]===conn);
@@ -155,16 +158,17 @@ try{c.send(G?{t:'state',s:JSON.stringify(view(G.ids.indexOf(+k)))}:{t:'lobby',na
 function render(){draw();if(role=='h'){bc();save()}}
 /* Mitspieler */
 function join(){nmv=$('nm').value.trim();cdv=$('cd').value.trim().toUpperCase();if(!cdv)return;err='';seat=-1;G=null;PL=[];clientStart(cdv,false);draw()}
-function clientStart(c,re){if(noPeer())return;role='c';code=c;peer=new Peer(undefined,PC);
-peer.on('open',()=>{hostConn=peer.connect(PFX+c,{reliable:true});
-hostConn.on('open',()=>{err='';hostConn.send({t:'hello',name:nmv,seat:re?seat:undefined})});
+function clientStart(c,re){if(noPeer())return;role='c';code=c;stg=0;peer=new Peer(undefined,PC);
+peer.on('open',()=>{stg=1;if(seat<0){err='Mit dem Vermittlungsserver verbunden – suche Host …';draw()}hostConn=peer.connect(PFX+c,{reliable:true});
+hostConn.on('open',()=>{stg=2;if(seat<0){err='Host gefunden – baue Verbindung auf …';draw()}hostConn.send({t:'hello',name:nmv,seat:re?seat:undefined})});
 hostConn.on('data',onData);hostConn.on('close',lost);hostConn.on('error',lost);
-clearTimeout(jt);jt=setTimeout(()=>{if(seat<0&&role=='c')reset('Keine Verbindung zum Host möglich. Code prüfen, oder beide Geräte im selben WLAN versuchen.')},20000)});
+hostConn.on('iceStateChanged',st=>{if(st=='failed'&&seat<0&&role=='c')reset('Direkte Verbindung blockiert (Netzwerk/Firewall). Tipp: beide Geräte ins selbe WLAN oder TURN-Zugang in netconfig.js eintragen.')});
+clearTimeout(jt);jt=setTimeout(()=>{if(seat<0&&role=='c')reset(stg==0?'Der Vermittlungsserver (PeerJS) ist nicht erreichbar. Später erneut versuchen.':stg==1?'Host nicht gefunden. Code prüfen und die Seite beim Host offen lassen.':'Host gefunden, aber die Datenverbindung wird blockiert. Netzwerk testen (Startseite) oder beide Geräte ins selbe WLAN.')},20000)});
 peer.on('error',e=>{if(e.type=='peer-unavailable'){if(seat>=0)lost();else reset('Spiel nicht gefunden – Code prüfen oder Host ist offline.')}
 else if(['network','disconnected','socket-error','socket-closed','server-error'].includes(e.type)){if(!peer||!peer.open)lost()}
 else{err='Verbindungsfehler: '+e.type;draw()}})}
 function lost(){if(role!='c'||rt)return;
-if(seat<0)return reset('Verbindung fehlgeschlagen.');
+if(seat<0)return reset('Verbindung fehlgeschlagen – Code prüfen, Host muss die Seite offen haben.');
 const c=code;kill();err='Verbindung verloren – verbinde neu…';draw();rt=setTimeout(()=>{rt=null;clientStart(c,true)},3000)}
 function onData(m){if(!m)return;
 if(m.t=='welcome'){clearTimeout(jt);seat=m.seat;nmv=m.name;err='';save();draw()}
@@ -260,6 +264,7 @@ function sendPass(){if(ps!==null)act('pass',ps)}
 const colBtns=f=>'RGBY'.split('').map(s=>`<button class="suit s${s}" style="background:${SC[s]}" onclick="${f(s)}">${NM[s]}</button>`).join('');
 function draw0(){const a=$('app'),E=err?`<p class=err>${esc(err)}</p>`:'';
 if(!role){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box><p>Jeder spielt auf seinem eigenen Gerät (3–6 Spieler).</p><input id=nm placeholder="Dein Name" value="${esc(nmv)}"><button onclick="create()">Neues Spiel erstellen</button><hr><input id=cd placeholder="Spiel-Code" maxlength=4 value="${esc(cdv)}" style="text-transform:uppercase"><button onclick="join()">Beitreten</button>${E}</div>
+<div class=box><button class=sec onclick="diag()">Netzwerk testen</button><p class=small>${esc(dgTxt)}</p></div>
 <div class=box style="text-align:left;font-size:14px"><b>Kurzregeln (Jubiläumsedition):</b> 60 Karten, 3: 20 / 4: 15 / 5: 12 / 6: 10 Runden. Stiche ansagen. Farbe bedienen, Zauberer (Z) gewinnt immer, Narr (N) nie. Richtig: 20 + 10 pro Stich, sonst −10 pro Abweichung. Der Host kann in der Lobby die Sonderkarten (Gestaltenwandler, Drache, Fee, Bombe, Werwolf, Jongleur, Wolke) und die Variante „Plus/Minus Eins“ zuschalten.<br><br><b>Technik:</b> Die Geräte verbinden sich direkt miteinander. Der Ersteller ist Host – schließt er die Seite, pausiert das Spiel und läuft beim erneuten Öffnen weiter.</div>`;return}
 if(!G&&((role=='c'&&seat<0)||(role=='h'&&!(peer&&peer.open)))){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box>Verbinde…<br><button class="sec" onclick="leave()">Abbrechen</button></div>`+E;return}
 if(!G){const lst=[0,1,2,3,4,5].filter(i=>PL[i]!==undefined);
