@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Wizard Online</title>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>window.Peer||document.write('<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"><\/script>')</script>
 <link rel="stylesheet" href="style.css">
 <style>
 .page{--page-w:760px}
@@ -92,8 +93,11 @@ const OD=[['S','Gestaltenwandler','Wird beim Ausspielen zum Zauberer oder zum Na
 ['J','Jongleur','Wert 7½ in frei gewählter Farbe. Nach dem Stich geben alle eine Karte nach links weiter.'],
 ['C','Wolke','Wert 9¾ in frei gewählter Farbe. Wer sie im Stich hat, ändert am Rundenende seine Ansage um ±1.']];
 let G=null,peer=null,conns={},hostConn=null,role='',code='',seat=-1,PL=[],err='',nmv='',cdv='',rt=null,tries=0;
-let OPT={S:0,DF:0,O:0,V:0,J:0,C:0,pm:0},ch=null,ps=null;
+let jt=null,OPT={S:0,DF:0,O:0,V:0,J:0,C:0,pm:0},ch=null,ps=null;
 const PFX='wizard-spiel-';
+/* STUN + TURN-Relays: nötig, wenn Geräte in verschiedenen Netzen (z. B. Mobilfunk) sind */
+const PC={debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
+{urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]}};
 const M=()=>G?G.ids.indexOf(seat):-1,nm=i=>esc(G.n[i]);
 function cardEl(c,i,mode,e,sel){
 const sp=SP[c.s];let pal,t,lab,hi='#fff',sym='',emo='',art='';
@@ -121,7 +125,7 @@ reset()}
 const mkId=()=>Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
 const noPeer=()=>{if(typeof Peer==='undefined'){err='PeerJS konnte nicht geladen werden (Internetverbindung?).';draw();return true}return false};
 /* Host */
-function hostStart(c,restore){if(noPeer())return;role='h';seat=0;code=c;peer=new Peer(PFX+c);
+function hostStart(c,restore){if(noPeer())return;role='h';seat=0;code=c;peer=new Peer(PFX+c,PC);
 peer.on('open',()=>{err='';tries=0;save();draw()});
 peer.on('connection',onConn);
 peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
@@ -151,10 +155,11 @@ try{c.send(G?{t:'state',s:JSON.stringify(view(G.ids.indexOf(+k)))}:{t:'lobby',na
 function render(){draw();if(role=='h'){bc();save()}}
 /* Mitspieler */
 function join(){nmv=$('nm').value.trim();cdv=$('cd').value.trim().toUpperCase();if(!cdv)return;err='';seat=-1;G=null;PL=[];clientStart(cdv,false);draw()}
-function clientStart(c,re){if(noPeer())return;role='c';code=c;peer=new Peer();
+function clientStart(c,re){if(noPeer())return;role='c';code=c;peer=new Peer(undefined,PC);
 peer.on('open',()=>{hostConn=peer.connect(PFX+c,{reliable:true});
 hostConn.on('open',()=>{err='';hostConn.send({t:'hello',name:nmv,seat:re?seat:undefined})});
-hostConn.on('data',onData);hostConn.on('close',lost);hostConn.on('error',lost)});
+hostConn.on('data',onData);hostConn.on('close',lost);hostConn.on('error',lost);
+clearTimeout(jt);jt=setTimeout(()=>{if(seat<0&&role=='c')reset('Keine Verbindung zum Host möglich. Code prüfen, oder beide Geräte im selben WLAN versuchen.')},20000)});
 peer.on('error',e=>{if(e.type=='peer-unavailable'){if(seat>=0)lost();else reset('Spiel nicht gefunden – Code prüfen oder Host ist offline.')}
 else if(['network','disconnected','socket-error','socket-closed','server-error'].includes(e.type)){if(!peer||!peer.open)lost()}
 else{err='Verbindungsfehler: '+e.type;draw()}})}
@@ -162,7 +167,7 @@ function lost(){if(role!='c'||rt)return;
 if(seat<0)return reset('Verbindung fehlgeschlagen.');
 const c=code;kill();err='Verbindung verloren – verbinde neu…';draw();rt=setTimeout(()=>{rt=null;clientStart(c,true)},3000)}
 function onData(m){if(!m)return;
-if(m.t=='welcome'){seat=m.seat;nmv=m.name;err='';save();draw()}
+if(m.t=='welcome'){clearTimeout(jt);seat=m.seat;nmv=m.name;err='';save();draw()}
 else if(m.t=='lobby'){G=null;PL=m.names.map(x=>x===null?undefined:x);OPT=m.opt||OPT;draw()}
 else if(m.t=='state'){G=JSON.parse(m.s);draw()}
 else if(m.t=='err')reset(m.m);
