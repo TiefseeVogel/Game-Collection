@@ -37,7 +37,7 @@
 @media(max-width:560px){.card{width:54px;height:80px;font-size:20px}.card.big{width:70px;height:104px}}
 </style></head><body>
 <div class="page wide"><a class="backlink" href="index.html">← Startseite</a>
-<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-20-55</div>
+<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-20-58</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 /* Hell: rot/gelb/grün/blau – Dunkel: pink/türkis/orange/lila. Werte: 1-9, D=Zieh, R=Retour, S=Aussetzen, F=Flip, W=Farbwahl, X=Farbwahl+Zieh */
@@ -56,7 +56,7 @@ NM.c={D:'Zieh 2',R:'Retour',S:'Aussetzen',W:'Farbenwahl',X:'Farbenwahl Zieh 4'};
 NM.e={D:'Hit 2',R:'Retour',S:'Aussetzen',A:'Alle ablegen',W:'Farbenwahl',E:'Extreme Hit',Q:'Farbenwahl Hit 4'};
 const CAPX={e:{D:'HIT',Q:'HIT',E:'EXTREME',A:'ALLE'},s:{W:'= 2',N:'1–10'}};
 const MODES={classic:'Uno',flip:'Uno Flip',extreme:'Uno Extreme',dos:'DOS'};
-const MDESC={dos:'Für 2–4 Spieler: Zwei Karten liegen in der Mitte. Lege eine Karte mit gleicher Zahl oder zwei Karten, deren Summe passt. Oder lege einfach eine Karte mit gleicher Farbe darauf. Passen Zahl und Farbe, gibt es Bonuskarten. 200 Punkte gewinnen.',classic:'Klassisches Uno mit 108 Karten: Farbwahl Zieh 4 mit Anfechtung, 500 Punkte gewinnen.',
+const MDESC={dos:'Für 2–4 Spieler: Zwei Karten liegen in der Mitte. Lege eine Karte mit gleicher Zahl oder zwei Karten, deren Summe passt. Oder lege einfach eine Karte mit gleicher Farbe darauf. Passen Zahl und Farbe bei einem Doppelzug, ziehen alle anderen eine Karte. Es liegen immer genau zwei Mittelkarten. 200 Punkte gewinnen.',classic:'Klassisches Uno mit 108 Karten: Farbwahl Zieh 4 mit Anfechtung, 500 Punkte gewinnen.',
  flip:'Doppelseitiges Deck: Eine Flip-Karte wechselt zwischen heller und dunkler Seite (Regeln laut Mattel-Anleitung).',
  extreme:'Statt zu ziehen drückst du den Launcher: Er schießt zufällig 0 bis 6 Karten. Dazu Hit 2, Farbwahl Hit 4, Extreme Hit und Alle ablegen.'};
 const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Comet','Gustav','Lotte','Mops','Otto'];
@@ -111,8 +111,7 @@ function dosFinish(i){const p=G.pl[i];
   const gone=G.cr.filter((c,k)=>G.used.includes(k));G.cr=G.cr.filter((c,k)=>!G.used.includes(k));gone.forEach(c=>G.disc.push(c));
   while(G.cr.length<2){const c=pull();if(!c)break;G.cr.push(c)}
   if(G.b2>0){G.pl.forEach((q,j)=>{if(j!==i)drw(j,G.b2)});lg('Alle anderen ziehen '+G.b2+' Karte'+(G.b2===1?'':'n'))}
-  const need=G.b1+G.b2;
-  if(need>0&&p.hand.length){G.need=need;G.ph='bonus';lg(p.name+' legt '+need+' Bonuskarte'+(need===1?'':'n')+' in die Mitte')}else dosNext(i)}
+  dosNext(i)}
 function dosAct(i,m){
   const p=G.pl[i];if(i!==G.cur)return;
   if(G.ph==='bonus'){
@@ -129,13 +128,13 @@ function dosAct(i,m){
     G.vuln=-1;
     ids.slice().sort((a,b)=>b-a).forEach(x=>G.disc.push(p.hand.splice(x,1)[0]));
     G.used.push(k);if(bo===1)G.b1++;if(bo===2)G.b2++;
-    lg(p.name+' legt '+cards.map(c=>desc(c,'s')).join(' + ')+' auf '+desc(F(G.cr[k]),'s')+(bo===2?' – doppelte Farbe!':bo===1?' – Farbe passt!':''));
+    lg(p.name+' legt '+cards.map(c=>desc(c,'s')).join(' + ')+' auf '+desc(F(G.cr[k]),'s')+(bo===2?' – doppelte Farbe! Alle anderen ziehen':''));
     if(!p.hand.length)dosWin(i);return}
   if(m.t==='ddraw'){if(G.used.length||G.drew)return;G.vuln=-1;const c=pull();if(!c){dosNext(i);return}
     p.hand.push(c);p.uno=false;G.drew=true;lg(p.name+' zieht eine Karte');return}
   if(m.t==='dend'){if(G.used.length)dosFinish(i);return}
   if(m.t==='dpass'){if(G.used.length||!G.drew)return;
-    if(p.hand.length){G.need=1;G.ph='bonus';lg(p.name+' kann nicht anlegen und legt eine Karte in die Mitte')}else dosNext(i);return}
+    lg(p.name+' legt nicht an');dosNext(i);return}
 }
 function botDos(){const i=G.cur,p=G.pl[i];if(p.hand.length<=3)p.uno=true;
   if(G.ph==='bonus'){act(i,{t:'lay',i:0});return}
@@ -359,7 +358,7 @@ function render(){
   ${ph==='chal'&&v.pend.to===v.me?`<button onclick="send({t:'chal'})">Anfechten</button><button class="sec" onclick="send({t:'accept'})">${dk?'Karten ziehen':v.side==='c'?'4 ziehen':'2 ziehen'}</button>`:''}
   ${ph==='play'&&myTurn&&v.drawn!==null?`<button class="sec" onclick="send({t:'pass'})">Passen</button>`:''}
   ${v.mode==='dos'&&ph==='play'&&myTurn&&v.used.length?`<button onclick="send({t:'dend'})">Zug beenden</button>`:''}
-  ${v.mode==='dos'&&ph==='play'&&myTurn&&v.drew&&!v.used.length?`<button class="sec" onclick="send({t:'dpass'})">Passen (Karte in die Mitte legen)</button>`:''}
+  ${v.mode==='dos'&&ph==='play'&&myTurn&&v.drew&&!v.used.length?`<button class="sec" onclick="send({t:'dpass'})">Passen</button>`:''}
   ${ph!=='end'&&v.hand.length<=(v.mode==='dos'?3:2)?`<button onclick="send({t:'uno'})" ${me.uno?'disabled':''}>${v.mode==='dos'?'DOS!':'UNO!'}</button>`:''}
   ${v.vuln>=0&&v.vuln!==v.me?`<button onclick="send({t:'catch'})">Erwischt!</button>`:''}
   ${ph==='end'?(v.me===0?`<button onclick="send({t:'next'})">${v.over?'Neues Spiel':'Nächste Runde'}</button>`:'<span class="log">Warte auf den Host …</span>'):''}
