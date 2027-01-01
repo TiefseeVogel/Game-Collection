@@ -16,7 +16,7 @@
 .rack{background:#a8763f;border-radius:var(--r);padding:12px 8px;margin:10px 0}
 .pl{display:flex;flex-wrap:wrap;gap:6px}
 </style></head><body>
-<div class="page"><a class="backlink" href="index.html">← Startseite</a><h1>Rummikub</h1><div id="app"></div></div>
+<div class="page"><a class="backlink" href="index.html">← Startseite</a><h1>Rummikub</h1><p class="small">Version 2027-01-01-16-02</p><div id="app"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 'use strict';
@@ -76,9 +76,10 @@ function start(){
   const d=[...Array(106).keys()];
   for(let i=105;i>0;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}
   G.pl.forEach(p=>{p.hand=d.splice(0,14);p.open=false});
-  Object.assign(G,{ph:'play',pool:d,table:[],cur:(G.round++)%G.pl.length,passes:0,msg:'Los geht’s!'});G.seq++;
+  Object.assign(G,{ph:'play',pool:d,table:[],cur:(G.round++)%G.pl.length,passes:0,msg:'Los geht’s!'});deal();G.seq++;
 }
-function next(){G.cur=(G.cur+1)%G.pl.length;G.seq++}
+function deal(){if(G.pool.length)P().hand.push(G.pool.pop())}
+function next(){G.cur=(G.cur+1)%G.pl.length;deal();G.seq++}
 function finish(w){
   let sum=0;G.pl.forEach((p,i)=>{if(i!==w){const r=p.hand.reduce((q,t)=>q+(joker(t)?30:num(t)),0);p.score-=r;sum+=r}});
   G.pl[w].score+=sum;G.ph='end';G.msg=G.pl[w].name+' gewinnt die Runde (+'+sum+')';
@@ -89,7 +90,7 @@ function check(table){
   const now=table.flat(),old=G.table.flat(),set=new Set(now);
   if(set.size!==now.length||!old.every(t=>set.has(t))||!now.every(t=>old.includes(t)||p.hand.includes(t)))return 'Ungültiger Zug.';
   const played=now.filter(t=>p.hand.includes(t));
-  if(!played.length)return 'Lege mindestens einen Stein oder ziehe.';
+  if(!played.length)return 'Lege mindestens einen Stein oder passe.';
   if(!table.every(value))return 'Rot umrandete Sätze sind ungültig.';
   if(!p.open){
     const key=s=>[...s].sort((a,b)=>a-b).join();
@@ -116,9 +117,9 @@ function act(i,m){
     if(!p.hand.length)return finish(i);
     next();
   }else if(m.t==='draw'){
-    if(G.pool.length){p.hand.push(G.pool.pop());G.msg=p.name+' zieht einen Stein.';G.passes=0}
-    else{G.msg=p.name+' passt.';
-      if(++G.passes>=G.pl.length){const r=G.pl.map(q=>q.hand.reduce((a,t)=>a+(joker(t)?30:num(t)),0));return finish(r.indexOf(Math.min(...r)))}}
+    G.msg=p.name+' passt.';
+    if(G.pool.length)G.passes=0;
+    else if(++G.passes>=G.pl.length){const r=G.pl.map(q=>q.hand.reduce((a,t)=>a+(joker(t)?30:num(t)),0));return finish(r.indexOf(Math.min(...r)))}
     next();
   }
 }
@@ -207,7 +208,7 @@ function render(){
   <div class="felt">${draft.map((set,k)=>`<div class="set ${value(set)?'':'bad'}">${set.map(tile).join('')}${s?`<button class="plus" aria-label="Hier anlegen" onclick="move(${k})">+</button>`:''}</div>`).join('')}${s?'<button class="plus" onclick="move(-1)">Neuer Satz</button>':''}</div>
   <div class="rack"><div class="tiles">${[...hand].sort((a,b)=>joker(a)-joker(b)||(byNum?num(a)-num(b)||col(a)-col(b):col(a)-col(b)||num(a)-num(b))).map(tile).join('')}</div></div>
   <div class="row"><button class="sec" onclick="byNum=!byNum;render()">Sortieren: ${byNum?'Zahl':'Farbe'}</button>
-  ${m?`${s?'<button class="sec" onclick="move(-2)">Auf die Hand</button>':''}<button class="sec" onclick="reset();render()">Zurücksetzen</button><button class="sec" onclick="send({t:'draw'})">${V.pool?'Ziehen':'Passen'}</button><button onclick="send({t:'done',table:draft})">Zug beenden</button>`:''}</div>${E}`;
+  ${m?`${s?'<button class="sec" onclick="move(-2)">Auf die Hand</button>':''}<button class="sec" onclick="reset();render()">Zurücksetzen</button><button class="sec" onclick="send({t:'draw'})">Passen</button><button onclick="send({t:'done',table:draft})">Zug beenden</button>`:''}</div>${E}`;
 }
 render();
 </script></body></html>
