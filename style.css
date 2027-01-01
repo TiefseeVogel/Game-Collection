@@ -96,6 +96,7 @@ html .games a[href="dos.html"]::before { content: "♠"; }
 html .games a[href$="sudoku.html"]::before { content: "#"; }
 html .games a[href="tictactoe.html"]::before { content: "✕"; }
 html .games a[href="menschaergerdichnicht.html"]::before { content: "⚄"; }
+html .games a[href="schach.html"]::before { content: "♞"; }
 html .games a[href="go.html"]::before { content: "◉"; }
 html .games a[href="go.html?spiel=gobang"]::before { content: "⁙"; }
 html .games .name { font-family: var(--title); font-size: 1.7rem; text-transform: uppercase; line-height: 1.1; }
