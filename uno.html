@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Uno Online</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.page{--page-w:980px}
+.row{margin:0}
+.opps{display:flex;gap:8px;flex-wrap:wrap}
+.opp{background:var(--panel);border:2px solid var(--line);border-radius:var(--r);padding:8px 12px;min-width:120px}
+.opp.cur{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.opp small{color:var(--muted);display:block}
+.table{display:flex;gap:28px;justify-content:center;align-items:center;padding:22px 0;border-radius:var(--r)}
+.table.dk{background:#0b0f14;color:#e6ebf0}
+.card{width:68px;height:100px;border-radius:8px;border:3px solid #fff;box-shadow:0 0 0 1px var(--line-strong);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:#fff;text-shadow:0 1px 2px #0008;cursor:default;flex:0 0 auto;user-select:none}
+.card{flex-direction:column;gap:3px}
+.card svg{width:58%;height:auto;display:block}
+.card small{font-size:.55rem;font-weight:800;letter-spacing:.06em;line-height:1}
+.card.dk{border-color:#0b0f14;box-shadow:0 0 0 1px #8a97a4}
+.card.c-y{color:var(--accent-ink);text-shadow:none}
+.card.back{background:#17212b;color:var(--accent);font-size:18px;cursor:pointer}
+.card.big{width:86px;height:126px;font-size:34px}
+.hand{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:8px 0}
+.hand .card{cursor:pointer;transition:transform .12s}
+.hand .card.ok{transform:translateY(-10px);box-shadow:0 0 0 3px var(--accent)}
+.hand .card.no{opacity:.55;cursor:default}
+.log{color:var(--muted);font-size:.875rem}.log div:last-child{color:var(--ink)}
+.pick button{width:64px;height:48px;border:3px solid var(--panel)}
+#toast{display:none}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.gametitle{font-size:1.4rem;font-weight:700;border-bottom:4px solid var(--accent)}
+.code.inline{display:inline-block;font-size:2rem;padding-right:.25em}
+@media(max-width:560px){.card{width:54px;height:80px;font-size:20px}.card.big{width:70px;height:104px}}
+</style></head><body>
+<div class="page wide"><a class="backlink" href="index.html">← Startseite</a>
+<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-17-30</div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+/* Hell: rot/gelb/grün/blau – Dunkel: pink/türkis/orange/lila. Werte: 1-9, D=Zieh, R=Retour, S=Aussetzen, F=Flip, W=Farbwahl, X=Farbwahl+Zieh */
+const SD={l:'rygb',d:'ptov'};
+const CL={r:'#d8372f',y:'#f2b705',g:'#2e9e57',b:'#2468c4',p:'#e0409a',t:'#12a8a8',o:'#f07a1a',v:'#7a3fc4',k:'#17212b'};
+const CN={r:'Rot',y:'Gelb',g:'Grün',b:'Blau',p:'Pink',t:'Türkis',o:'Orange',v:'Lila',k:'Beliebig'};
+const LB={l:{D:'+1',R:'⇄',S:'⊘',F:'⇅',W:'★',X:'+2'},d:{D:'+5',R:'⇄',S:'⊘⊘',F:'⇅',W:'★',X:'+F'}};
+const NM={l:{D:'Zieh 1',R:'Retour',S:'Aussetzen',F:'Flip',W:'Farbenwahl',X:'Farbenwahl Zieh 2'},d:{D:'Zieh 5',R:'Retour',S:'Alle aussetzen',F:'Flip',W:'Farbenwahl',X:'Farbenwahl Farbe ziehen'}};
+const desc=(f,s)=>f.c==='k'?NM[s][f.v]:CN[f.c]+' '+(NM[s][f.v]||f.v);
+const val=(f,s)=>{if(/\d/.test(f.v))return +f.v;if(s==='c'||s==='e')return 'WXEQ'.includes(f.v)?50:20;
+  return ({D:s==='l'?10:20,R:20,S:s==='l'?20:30,F:20,W:40,X:s==='l'?50:60})[f.v]};
+SD.c='rygb';SD.e='rygb';
+LB.c={D:'+2',R:'⇄',S:'⊘',W:'★',X:'+4'};
+LB.e={D:'×2',R:'⇄',S:'⊘',A:'☰',W:'★',E:'⌖',Q:'×4'};
+NM.c={D:'Zieh 2',R:'Retour',S:'Aussetzen',W:'Farbenwahl',X:'Farbenwahl Zieh 4'};
+NM.e={D:'Hit 2',R:'Retour',S:'Aussetzen',A:'Alle ablegen',W:'Farbenwahl',E:'Extreme Hit',Q:'Farbenwahl Hit 4'};
+const CAPX={e:{D:'HIT',Q:'HIT',E:'EXTREME',A:'ALLE'}};
+const MODES={classic:'Uno',flip:'Uno Flip',extreme:'Uno Extreme'};
+const MDESC={classic:'Klassisches Uno mit 108 Karten: Farbwahl Zieh 4 mit Anfechtung, 500 Punkte gewinnen.',
+ flip:'Doppelseitiges Deck: Eine Flip-Karte wechselt zwischen heller und dunkler Seite (Regeln laut Mattel-Anleitung).',
+ extreme:'Statt zu ziehen drückst du den Launcher: Er schießt zufällig 0 bis 6 Karten. Dazu Hit 2, Farbwahl Hit 4, Extreme Hit und Alle ablegen.'};
+const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Comet','Gustav','Lotte','Mops','Otto'];
+const EMOS=['😀','😂','😍','😎','😭','😡','👍','👏','🔥','🤔'];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',3500)};
+let peer,conn,role,code='',G=null,view=null,myName=localStorage.getItem('flipName')||'',pickIdx=null;
+
+/* ---------- Host: Spiellogik (Regeln laut PDF GDR44) ---------- */
+const F=c=>c[G.side==='d'?'d':'l'];
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
+function newDeck(mode){
+  const mk=cs=>{const a=[];for(const c of cs)for(const v of '123456789DRSF')a.push({c,v},{c,v});for(let i=0;i<4;i++)a.push({c:'k',v:'W'},{c:'k',v:'X'});return a};
+  if(mode==='flip'){const L=shuffle(mk('rygb')),D=shuffle(mk('ptov'));return L.map((l,i)=>({l,d:D[i]}))}
+  const a=[];
+  if(mode==='classic'){for(const c of 'rygb'){a.push({c,v:'0'});for(const v of '123456789DRS')a.push({c,v},{c,v})}for(let i=0;i<4;i++)a.push({c:'k',v:'W'},{c:'k',v:'X'})}
+  else{for(const c of 'rygb')for(const v of '123456789DRSA')a.push({c,v},{c,v});for(let i=0;i<4;i++)a.push({c:'k',v:'W'},{c:'k',v:'E'});a.push({c:'k',v:'Q'})}
+  return shuffle(a).map(l=>({l,d:l}))}
+function hostInit(){G={ph:'lobby',mode:'classic',side:'c',pl:[{name:myName,hand:[],score:0,conn:null,uno:false,gone:false,bot:false,emo:''}],deck:[],disc:[],cur:0,dir:1,col:'r',drawn:null,pend:null,vuln:-1,log:[],dealer:-1,rnd:0,win:-1,over:false}}
+const n=()=>G.pl.length;
+const nx=(i,s=1)=>((i+G.dir*s)%n()+n())%n();
+const lg=m=>{G.log.push(m);if(G.log.length>8)G.log.shift()};
+const topCard=()=>G.disc[G.disc.length-1];
+const ok=c=>{const f=F(c);return f.c==='k'||G.col==='k'||f.c===G.col||f.v===F(topCard()).v};
+const okc=c=>typeof c==='string'&&c.length===1&&SD[G.side].includes(c);
+function pull(){if(!G.deck.length){const t=G.disc.pop();G.deck=shuffle(G.disc);G.disc=[t]}return G.deck.pop()}
+function drw(i,k){const p=G.pl[i];for(let j=0;j<k;j++){const c=pull();if(!c)break;p.hand.push(c)}p.uno=false}
+function drawUntil(i,col){const p=G.pl[i];for(let k=0;k<120;k++){const c=pull();if(!c)break;p.hand.push(c);if(F(c).c===col)break}p.uno=false}
+function flip(){G.side=G.side==='l'?'d':'l';G.disc.reverse();G.deck.reverse();G.col=F(topCard()).c;lg('FLIP! Weiter auf der '+(G.side==='d'?'dunklen':'hellen')+' Seite')}
+function hit(i,k){let tot=0;for(let j=0;j<k;j++){const r=Math.random(),c=r<.35?0:r<.6?1:r<.78?2:r<.89?3:r<.96?4:6;tot+=c;drw(i,c)}
+  lg(G.pl[i].name+' drückt den Launcher '+k+'× und bekommt '+tot+' Karte'+(tot===1?'':'n'))}
+const dN={c:2,l:1,d:5,e:2};
+function penD(j,ps){if(ps==='e')hit(j,2);else{drw(j,dN[ps]);lg(G.pl[j].name+' zieht '+dN[ps]+' und setzt aus')}}
+function startRound(){
+  if(G.over){G.pl.forEach(p=>p.score=0);G.over=false;G.rnd=0;G.dealer=-1}
+  G.rnd++;G.deck=newDeck(G.mode);G.disc=[];G.dir=1;G.side=G.mode==='flip'?'l':G.mode==='extreme'?'e':'c';G.drawn=null;G.pend=null;G.vuln=-1;G.win=-1;G.dealer=(G.dealer+1)%n();
+  G.pl.forEach(p=>{p.hand=[];p.uno=false});for(let k=0;k<7;k++)G.pl.forEach((p,i)=>drw(i,1));
+  let c;for(;;){c=G.deck.pop();if('XFEQA'.includes(c.l.v))G.deck.unshift(c);else break}
+  G.disc.push(c);const f=c.l,s=nx(G.dealer);G.col=f.c;G.cur=s;G.ph='play';
+  lg('Runde '+G.rnd+' – '+G.pl[G.dealer].name+' gibt, Startkarte: '+desc(f,G.side));
+  if(f.v==='S'){lg(G.pl[s].name+' setzt aus');G.cur=nx(s)}
+  else if(f.v==='R'){G.dir=-1;G.cur=G.dealer}
+  else if(f.v==='D'){penD(s,G.side);G.cur=nx(s)}
+  else if(f.v==='W')G.ph='pick';
+}
+function roundEnd(i,f,ps){
+  if(f.v==='D')penD(nx(i),ps);
+  else if(f.v==='X'){if(ps==='d')drawUntil(nx(i),G.col);else drw(nx(i),ps==='c'?4:2)}
+  else if(f.v==='Q')hit(nx(i),4);
+  let pts=0;G.pl.forEach((p,j)=>{if(j!==i)p.hand.forEach(h=>pts+=val(F(h),G.side))});
+  G.pl[i].score+=pts;G.ph='end';G.win=i;G.over=G.pl[i].score>=500;G.vuln=-1;
+  lg(G.pl[i].name+' gewinnt die Runde (+'+pts+' Punkte'+(G.mode==='flip'?', '+(G.side==='d'?'dunkle':'helle')+' Seite':'')+')'+(G.over?' und das Spiel!':''));
+}
+function act(i,m){
+  const p=G.pl[i];if(!p)return;
+  if(m.t==='start'){if(i===0&&G.ph==='lobby'&&n()>=2)startRound();return}
+  if(m.t==='next'){if(i===0&&G.ph==='end')startRound();return}
+  if(m.t==='addbot'){if(i===0)addBot();return}
+  if(m.t==='rmbot'){if(i===0&&G.ph==='lobby'){const k=G.pl.map(p=>p.bot).lastIndexOf(true);if(k>0)G.pl.splice(k,1)}return}
+  if(m.t==='emo'){if(EMOS.includes(m.e)){p.emo=m.e;clearTimeout(p.et);p.et=setTimeout(()=>{p.emo='';bcast()},4000)}return}
+  if(m.t==='mode'){if(i===0&&G.ph==='lobby'&&MODES[m.m])G.mode=m.m;return}
+  if(G.ph==='lobby')return;
+  if(m.t==='catch'){if(G.vuln>=0&&G.vuln!==i&&G.ph!=='end'){lg(p.name+' erwischt '+G.pl[G.vuln].name+': +2 Karten');if(G.mode==='extreme')hit(G.vuln,2);else drw(G.vuln,2);G.vuln=-1}return}
+  if(m.t==='uno'){if(p.hand.length<=2&&G.ph!=='end'){p.uno=true;lg(p.name+' ruft UNO!')}return}
+  if(G.ph==='pick'&&i===G.cur&&m.t==='color'&&okc(m.c)){G.col=m.c;G.ph='play';lg(p.name+' wählt '+CN[m.c]);return}
+  if(G.ph==='chal'&&i===G.pend.to){
+    const q=G.pend,f=q.from,lt=G.side==='l';
+    const pen=j=>G.side==='d'?drawUntil(j,G.col):drw(j,G.side==='c'?4:2);
+    if(m.t==='accept'){G.pend=null;pen(i);lg(p.name+' zieht Karten und setzt aus');G.cur=nx(i);G.ph='play'}
+    else if(m.t==='chal'){G.pend=null;
+      if(q.had){lg('Anfechtung erfolgreich! '+G.pl[f].name+' hatte die Farbe und muss ziehen');pen(f);G.cur=i}
+      else{lg('Anfechtung falsch! '+p.name+' zieht die Karten plus 2 und setzt aus');pen(i);drw(i,2);G.cur=nx(i)}
+      G.ph='play'}
+    return}
+  if(G.ph==='target'&&i===G.cur&&m.t==='target'){const j=m.p;if(!Number.isInteger(j)||j===i||j<0||j>=n())return;lg(p.name+' zielt auf '+G.pl[j].name);hit(j,1);G.ph='play';G.cur=nx(i);return}
+  if(G.ph!=='play'||i!==G.cur)return;
+  if(m.t==='draw'&&G.drawn===null){G.vuln=-1;if(G.mode==='extreme'){hit(i,1);G.cur=nx(i);return}const c=pull();
+    if(!c){G.cur=nx(i);return}
+    p.hand.push(c);p.uno=false;lg(p.name+' zieht eine Karte');
+    if(ok(c))G.drawn=p.hand.length-1;else G.cur=nx(i);return}
+  if(m.t==='pass'&&G.drawn!==null){G.vuln=-1;G.drawn=null;lg(p.name+' legt nicht an');G.cur=nx(i);return}
+  if(m.t==='play'){
+    if(!Number.isInteger(m.i))return;
+    G.vuln=-1;const c=p.hand[m.i];if(!c)return;
+    if(G.drawn!==null&&m.i!==G.drawn)return;
+    const f=F(c);
+    if(!ok(c)||(f.c==='k'&&!okc(m.c)))return;
+    const prev=G.col,ps=G.side;
+    p.hand.splice(m.i,1);G.drawn=null;G.disc.push(c);G.col=f.c==='k'?m.c:f.c;
+    const had=prev!=='k'&&p.hand.some(h=>F(h).c===prev);
+    lg(p.name+' legt '+desc(f,ps)+(f.c==='k'?' → '+CN[G.col]:''));
+    if(f.v==='A'){const same=p.hand.filter(h=>F(h).c===f.c);p.hand=p.hand.filter(h=>F(h).c!==f.c);same.forEach(h=>G.disc.push(h));lg(p.name+' legt '+(same.length+1)+' Karten ab')}
+    if(f.v==='F')flip();
+    if(!p.hand.length){roundEnd(i,f,ps);return}
+    if(p.hand.length===1&&!p.uno)G.vuln=i;
+    p.uno=p.hand.length===1&&p.uno;
+    const t=nx(i);
+    if(f.v==='S'){if(ps==='l'){lg(G.pl[t].name+' setzt aus');G.cur=nx(i,2)}else{lg('Alle anderen setzen aus');G.cur=i}}
+    else if(f.v==='R'){G.dir*=-1;lg('Richtungswechsel: es geht jetzt '+(G.dir>0?'vorwärts':'rückwärts')+' weiter');G.cur=n()===2?i:nx(i)}
+    else if(f.v==='D'){penD(t,ps);G.cur=nx(i,2)}
+    else if(f.v==='Q'){hit(t,4);G.cur=nx(i,2)}
+    else if(f.v==='E'){G.ph='target'}
+    else if(f.v==='X'){G.pend={from:i,to:t,had};G.ph='chal';G.cur=t}
+    else G.cur=t;
+  }
+}
+function mkView(i){return{ph:G.ph,me:i,mode:G.mode,side:G.side,hand:G.pl[i].hand.map(F),pl:G.pl.map(p=>({name:p.name,n:p.hand.length,score:p.score,gone:p.gone,uno:p.uno,emo:p.emo,bot:p.bot})),
+  top:G.disc.length?F(topCard()):null,col:G.col,cur:G.cur,dir:G.dir,drawn:G.drawn,pend:G.pend&&{from:G.pend.from,to:G.pend.to},vuln:G.vuln,log:G.log,win:G.win,over:G.over,code,deck:G.deck.length}}
+function bcast(){G.pl.forEach((p,i)=>{const v=mkView(i);if(i===0){view=v;render()}else if(p.conn&&p.conn.open)p.conn.send({t:'st',v})});auto()}
+function addBot(){if(G.ph!=='lobby'||n()>=10)return;const used=G.pl.map(p=>p.name);const free=BOTN.filter(x=>!used.includes('🤖 '+x));
+  const nm='🤖 '+(free.length?free[Math.random()*free.length|0]:'Bot'+n());G.pl.push({name:nm,hand:[],score:0,conn:null,uno:false,gone:false,bot:true,emo:''})}
+function botMove(){
+  const i=G.cur,p=G.pl[i];
+  if(G.ph==='chal'){act(i,Math.random()<.3?{t:'chal'}:{t:'accept'});return}
+  if(G.ph==='target'){const o=G.pl.map((_,j)=>j).filter(j=>j!==i);act(i,{t:'target',p:o[Math.random()*o.length|0]});return}
+  if(G.ph==='pick'){act(i,{t:'color',c:bestCol(p)});return}
+  if(G.ph!=='play')return;
+  const idx=p.hand.map((c,j)=>j).filter(j=>(G.drawn===null||j===G.drawn)&&ok(p.hand[j]));
+  if(idx.length){idx.sort((a,b)=>(F(p.hand[a]).c==='k')-(F(p.hand[b]).c==='k'));
+    const j=idx[0],f=F(p.hand[j]);if(p.hand.length<=2)p.uno=true;act(i,{t:'play',i:j,c:f.c==='k'?bestCol(p,j):undefined})}
+  else act(i,G.drawn===null?{t:'draw'}:{t:'pass'})}
+function bestCol(p,skip){const cnt={};SD[G.side].split('').forEach(c=>cnt[c]=0);p.hand.forEach((h,j)=>{const c=F(h).c;if(j!==skip&&cnt[c]!==undefined)cnt[c]++});
+  return Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]}
+function auto(){
+  if(G.ph==='lobby'||G.ph==='end')return;const p=G.pl[G.cur];if(!p)return;
+  if(p.bot){setTimeout(()=>{if(G.pl[G.cur]!==p||G.ph==='end'||G.ph==='lobby')return;botMove();bcast()},1100);return}
+  if(!p.gone)return;
+  setTimeout(()=>{if(G.pl[G.cur]!==p||!p.gone)return;
+    if(G.ph==='chal')act(G.cur,{t:'accept'});else if(G.ph==='pick')act(G.cur,{t:'color',c:SD[G.side][0]});else if(G.ph==='target')act(G.cur,{t:'target',p:(G.cur+1)%n()});
+    else act(G.cur,G.drawn===null?{t:'draw'}:{t:'pass'});bcast()},900)}
+
+/* ---------- Netzwerk ---------- */
+function hostStart(){
+  myName=$('#name').value.trim()||'Spieler';localStorage.setItem('flipName',myName);role='host';
+  code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join('');
+  if(peer)peer.destroy();peer=new Peer('unogame-'+code);
+  peer.on('error',e=>{if(e.type==='unavailable-id')hostStart();else toast('Fehler: '+e.type)});
+  peer.on('open',()=>{if(!G)hostInit();bcast()});
+  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
+  peer.on('connection',c=>{c.on('data',d=>onMsg(c,d));c.on('close',()=>onGone(c))});
+}
+function onMsg(c,d){
+  if(!d||typeof d!=='object')return;
+  if(d.t==='join'){
+    const nm=String(d.name||'Spieler').slice(0,16);
+    if(G.ph==='lobby'){
+      if(n()>=10){c.send({t:'err',m:'Das Spiel ist voll (max. 10).'});return}
+      let name=nm,k=2;while(G.pl.some(p=>p.name===name))name=nm+' ('+k++ +')';
+      G.pl.push({name,hand:[],score:0,conn:c,uno:false,gone:false,bot:false,emo:''})}
+    else{const p=G.pl.find(p=>p.gone&&p.name===nm);
+      if(!p){c.send({t:'err',m:'Das Spiel läuft bereits. Zum Wiedereinstieg denselben Namen nutzen.'});return}
+      p.conn=c;p.gone=false;lg(p.name+' ist zurück')}
+    bcast();return}
+  const i=G.pl.findIndex(p=>p.conn===c);if(i<0)return;act(i,d);bcast()}
+function onGone(c){const i=G.pl.findIndex(p=>p.conn===c);if(i<0)return;
+  if(G.ph==='lobby')G.pl.splice(i,1);else{G.pl[i].gone=true;lg(G.pl[i].name+' hat die Verbindung verloren')}bcast()}
+function joinStart(){
+  myName=$('#name').value.trim()||'Spieler';localStorage.setItem('flipName',myName);role='client';
+  code=$('#code').value.toUpperCase().trim();if(code.length!==4){toast('Bitte den 4-stelligen Code eingeben.');return}
+  if(peer)peer.destroy();peer=new Peer();
+  let tries=0;
+  const wire=()=>{conn=peer.connect('unogame-'+code,{reliable:true});
+    conn.on('open',()=>conn.send({t:'join',name:myName}));
+    conn.on('data',d=>{if(d.t==='st'){view=d.v;render()}else if(d.t==='err')toast(d.m)});
+    conn.on('close',()=>{toast('Verbindung zum Host verloren');view=null;render()})};
+  peer.on('error',e=>{if(e.type==='peer-unavailable'&&tries++<4){toast('Suche Spiel …');setTimeout(wire,1500)}
+    else toast(e.type==='peer-unavailable'?'Kein Spiel mit diesem Code gefunden. Der Host muss die Seite geöffnet lassen.':'Fehler: '+e.type)});
+  peer.on('open',wire);
+}
+const send=m=>{if(role==='host'){act(0,m);bcast()}else if(conn&&conn.open)conn.send(m)};
+
+/* ---------- Oberfläche ---------- */
+const bgOf=(f,s)=>f.c==='k'?`conic-gradient(${[...SD[s]].map(c=>CL[c]).join(',')},${CL[SD[s][0]]})`:CL[f.c];
+const SV=(b,d)=>`<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${b}</svg>`;
+const ICO={
+ R:SV('<path d="M5 13h28M26 6l7 7-7 7"/><path d="M35 29H7M14 22l-7 7 7 7"/>'),
+ F:`<svg viewBox="0 0 40 40" stroke-linejoin="round" stroke-linecap="round"><rect x="4" y="5" width="16" height="25" rx="3" fill="#fff" stroke="#111" stroke-width="2.5"/><rect x="20" y="5" width="16" height="25" rx="3" fill="#111" stroke="#fff" stroke-width="2.5"/><path d="M9 36q11 5 22 0M27 32l5 4-6 2" fill="none" stroke="currentColor" stroke-width="3"/></svg>`};
+const CAP={R:'RETOUR',F:'FLIP'};
+const inner=(f,s)=>{const cp=(CAPX[s]&&CAPX[s][f.v])||CAP[f.v];return (ICO[f.v]||LB[s][f.v]||f.v)+(cp?`<small>${cp}</small>`:'')};
+const cardHtml=(f,s,extra='',attr='')=>`<div class="card c-${f.c} ${s==='d'?'dk':''} ${extra}" style="background:${bgOf(f,s)}" title="${esc(desc(f,s))}" ${attr}>${inner(f,s)}</div>`;
+const okv=f=>f.c==='k'||view.col==='k'||f.c===view.col||f.v===view.top.v;
+function clickCard(i){
+  const v=view,f=v.hand[i];if(v.ph!=='play'||v.cur!==v.me||(v.drawn!==null&&v.drawn!==i)||!okv(f))return;
+  if(f.c==='k'){pickIdx=i;render()}else send({t:'play',i})}
+function pickColor(c){const i=pickIdx;pickIdx=null;send({t:'play',i,c})}
+function render(){
+  const A=$('#app');
+  if(!view){A.innerHTML=`<h1>Uno</h1><div class="box"><p>Dein Name</p><input id="name" maxlength="16" value="${esc(myName)}" placeholder="Name">
+  <div class="row" style="margin-top:14px"><button onclick="hostStart()">Neues Spiel eröffnen</button></div></div>
+  <div class="box"><p>Du hast einen Code bekommen?</p><div class="row"><input id="code" maxlength="4" size="6" placeholder="CODE" style="text-transform:uppercase" value="${esc((location.hash||'').slice(1,5))}"><button onclick="joinStart()">Beitreten</button></div></div>
+  <p class="small">2–10 Spieler. Der Host wählt in der Lobby den Spielmodus: Uno, Uno Flip oder Uno Extreme. Wer zuerst 500 Punkte hat, gewinnt.</p>`;return}
+  const v=view,me=v.pl[v.me],dk=v.side==='d';
+  if(v.ph==='lobby'){const modeSel=v.me===0?`<select onchange="send({t:'mode',m:this.value})">${Object.keys(MODES).map(k=>`<option value="${k}" ${k===v.mode?'selected':''}>${MODES[k]}</option>`).join('')}</select>`:`<b>${MODES[v.mode]}</b>`;
+    A.innerHTML=`<h1>Uno</h1><div class="box"><p>Code zum Beitreten: <b class="code inline">${esc(v.code)}</b></p>
+    <p class="log">Link zum Teilen: <span id="lnk"></span></p>
+    <p>Spieler (${v.pl.length}/10):</p><div class="opps">${v.pl.map(p=>`<div class="opp">${esc(p.name)}</div>`).join('')}</div>
+    <p style="margin-top:14px">Spielmodus: ${modeSel}</p><p class="small">${MDESC[v.mode]}</p>
+    <div class="row" style="margin-top:14px">${v.me===0?`<button class="sec" onclick="send({t:'addbot'})" ${v.pl.length>=10?'disabled':''}>+ Bot</button><button class="sec" onclick="send({t:'rmbot'})">− Bot</button><button onclick="send({t:'start'})" ${v.pl.length<2?'disabled':''}>Spiel starten</button>`:'<span class="log">Warte auf den Host …</span>'}</div></div>`;
+    $('#lnk').textContent=location.href.split('#')[0]+'#'+v.code;return}
+  const myTurn=v.cur===v.me,ph=v.ph;
+  let status='';
+  if(ph==='end')status=`${esc(v.pl[v.win].name)} gewinnt die Runde.`+(v.over?' Das Spiel ist entschieden!':'');
+  else if(ph==='chal'){const who=esc(v.pl[v.pend.from].name),w=dk?`„Farbe ziehen“ (${CN[v.col]})`:v.side==='c'?'+4':'+2';
+    status=v.pend.to===v.me?`${who} legt ${w}. Anfechten oder Karten ziehen?`:`${esc(v.pl[v.pend.to].name)} entscheidet über das ${w} …`}
+  else if(ph==='target')status=myTurn?'Extreme Hit: Wähle einen Mitspieler, der den Launcher drückt.':`${esc(v.pl[v.cur].name)} wählt ein Ziel …`;
+  else if(ph==='pick')status=myTurn?'Wähle die Startfarbe.':`${esc(v.pl[v.cur].name)} wählt die Startfarbe …`;
+  else status=myTurn?(v.drawn!==null?'Du hast gezogen – lege die Karte oder passe.':(v.mode==='extreme'?'Du bist dran – lege eine Karte oder drücke den Launcher (🚀 links).':'Du bist dran.')):`${esc(v.pl[v.cur].name)} ist dran.`;
+  const picker=(pickIdx!==null||(ph==='pick'&&myTurn))?`<div class="box pick row">Farbe wählen: ${[...SD[v.side]].map(c=>`<button style="background:${CL[c]}" aria-label="${CN[c]}" onclick="${pickIdx!==null?`pickColor('${c}')`:`send({t:'color',c:'${c}'})`}"></button>`).join('')}</div>`:'';
+  const tgt=ph==='target'&&myTurn?`<div class="box row">Ziel: ${v.pl.map((p,i)=>i===v.me?'':`<button onclick="send({t:'target',p:${i}})">${esc(p.name)}</button>`).join('')}</div>`:'';
+  A.innerHTML=`<div class="bar"><b class="gametitle">${MODES[v.mode]}</b><span class="log">Code ${esc(v.code)} · ${v.mode==='flip'?(dk?'Dunkle':'Helle')+' Seite · ':''}Richtung ${v.dir>0?'→':'←'} ${v.dir>0?'(vorwärts)':'(rückwärts)'}</span></div>
+  <div class="opps">${v.pl.map((p,i)=>i===v.me?'':`<div class="opp ${v.cur===i&&ph!=='end'?'cur':''}"><b>${esc(p.name)}</b>${p.gone?' (offline)':''}${p.emo?`<span style="font-size:1.6rem;margin-left:6px">${p.emo}</span>`:''}<small>${p.n} Karte${p.n===1?'':'n'} · ${p.score} Pkt.</small>${v.vuln===i?'<small style="color:var(--red)">UNO vergessen!</small>':p.uno&&p.n===1?'<small style="color:var(--yellow)">UNO!</small>':''}</div>`).join('')}</div>
+  <div class="table ${dk?'dk':''}"><div class="card back ${dk?'dk':''}" ${ph==='play'&&myTurn&&v.drawn===null?`tabindex="0" role="button" onclick="send({t:'draw'})" title="${v.mode==='extreme'?'Launcher drücken':'Karte ziehen'}"`:''}>${v.mode==='extreme'?'🚀':v.deck}</div>
+  ${v.top?cardHtml(v.top,v.side,'big'):''}<div><span class="dot" style="background:${v.col==='k'?'#888':CL[v.col]}"></span> ${CN[v.col]}</div></div>
+  <div class="box"><div style="margin-bottom:8px"><b>${status}</b></div>
+  <div class="row">
+  ${ph==='chal'&&v.pend.to===v.me?`<button onclick="send({t:'chal'})">Anfechten</button><button class="sec" onclick="send({t:'accept'})">${dk?'Karten ziehen':v.side==='c'?'4 ziehen':'2 ziehen'}</button>`:''}
+  ${ph==='play'&&myTurn&&v.drawn!==null?`<button class="sec" onclick="send({t:'pass'})">Passen</button>`:''}
+  ${ph!=='end'&&v.hand.length<=2?`<button onclick="send({t:'uno'})" ${me.uno?'disabled':''}>UNO!</button>`:''}
+  ${v.vuln>=0&&v.vuln!==v.me?`<button onclick="send({t:'catch'})">Erwischt!</button>`:''}
+  ${ph==='end'?(v.me===0?`<button onclick="send({t:'next'})">${v.over?'Neues Spiel':'Nächste Runde'}</button>`:'<span class="log">Warte auf den Host …</span>'):''}
+  </div></div>${picker}${tgt}
+  <div class="hand">${v.hand.map((f,i)=>{const can=ph==='play'&&myTurn&&(v.drawn===null||v.drawn===i)&&okv(f);
+    return cardHtml(f,v.side,can?'ok':'no',`tabindex="0" role="button" onclick="clickCard(${i})" onkeydown="if(event.key==='Enter')clickCard(${i})"`)}).join('')}</div>
+  <div class="box row">${EMOS.map(e=>`<button class="sec" style="min-width:44px" onclick="send({t:'emo',e:'${e}'})">${e}</button>`).join('')}${me.emo?`<span style="font-size:1.6rem">${me.emo}</span>`:''}</div>
+  <div class="box"><b>Punkte</b> (Ziel: 500): ${v.pl.map(p=>`${esc(p.name)} ${p.score}`).join(' · ')}</div>
+  <div class="box log">${v.log.map(l=>`<div>${esc(l)}</div>`).join('')}</div>`;
+}
+const keep=()=>{if(role==='host'&&peer&&peer.disconnected&&!peer.destroyed)try{peer.reconnect()}catch(e){}};
+setInterval(keep,3000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)keep()});
+render();
+</script></body></html>
