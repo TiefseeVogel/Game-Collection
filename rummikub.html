@@ -18,7 +18,7 @@
 .rack{background:#a8763f;border-radius:var(--r);padding:12px 8px;margin:10px 0}
 .pl{display:flex;flex-wrap:wrap;gap:6px}
 </style></head><body>
-<div class="page"><a class="backlink" href="index.html">← Startseite</a><h1>Rummikub</h1><p class="small">Version 2027-01-01-16-13</p><div id="app"></div></div>
+<div class="page"><a class="backlink" href="index.html">← Startseite</a><h1>Rummikub</h1><p class="small">Version 2027-01-01-16-29</p><div id="app"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 'use strict';
@@ -102,10 +102,11 @@ function check(table){
     if(pts<30)return 'Zum ersten Auslegen brauchst du 30 Punkte (du hast '+pts+').';
   }
 }
+const BOTS=['Anna','Ben','Clara','David','Emma','Felix','Greta','Hugo','Ida','Jonas','Karla','Leo','Mia','Nico','Paula','Theo'];
 function act(i,m){
   if(m.t==='bot'||m.t==='unbot'){
     if(i!==0||G.ph==='play')return;
-    if(m.t==='bot'&&G.pl.length<4){let k=1;while(G.pl.some(p=>p.name==='Bot '+k))k++;G.pl.push({...person('Bot '+k,null),bot:true})}
+    if(m.t==='bot'&&G.pl.length<4){const free=BOTS.map(n=>n+' (Bot)').filter(n=>!G.pl.some(p=>p.name===n));G.pl.push({...person(free[Math.random()*free.length|0],null),bot:true})}
     if(m.t==='unbot'){const k=G.pl.map(p=>!!p.bot).lastIndexOf(true);if(k>0)G.pl.splice(k,1)}
     return;
   }
