@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4 Gewinnt</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="netconfig.js"></script>
+<link rel="stylesheet" href="style.css">
+<style>
+  .page { --page-w: 560px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .opts button { flex: 1 1 auto; padding: 8px 14px; }
+  .online { text-align: center; margin: 12px 0; }
+  .online .row { justify-content: center; margin-top: 10px; }
+  .online #name { max-width: 15rem; text-align: center; }
+  .online #code { width: 6rem; text-align: center; text-transform: uppercase; }
+  .players { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 6px; }
+  .players .chip { position: relative; gap: 10px; padding: 8px 14px; min-width: 0; }
+  .players .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .players small { display: block; color: var(--muted); font-size: .9rem; line-height: 1.2; }
+  .disc { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--ink); background: var(--red); }
+  .disc.y { background: var(--yellow); }
+  .status { min-height: 2.6em; display: grid; place-content: center; text-align: center; font-size: 1.25rem; line-height: 1.3; }
+  .board { position: relative; }
+  .board svg { display: block; width: 100%; height: auto; }
+  .cols { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 1.66%; }
+  .cols .cell { min-width: 0; padding: 0; background: none; border: 0; border-radius: 12px; touch-action: manipulation; }
+  .cols .cell:disabled { cursor: default; }
+  .drop { animation: drop var(--t) linear; }
+  @keyframes drop {
+    0% { transform: translateY(var(--from)); animation-timing-function: cubic-bezier(.45, 0, .9, .6); }
+    72% { transform: translateY(0); animation-timing-function: ease-out; }
+    85% { transform: translateY(-16px); animation-timing-function: ease-in; }
+    100% { transform: translateY(0); }
+  }
+  .ring { fill: none; stroke: #fff; stroke-width: 9; animation: show .25s .55s backwards; }
+  @keyframes show { from { opacity: 0; } }
+  .ghost { opacity: 0; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .acts button { flex: 1 1 auto; padding: 10px 14px; }
+  .emos { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 14px; }
+  .emos button:not(.cell) { padding: 6px 0; font-size: 1.45rem; line-height: 1.3; letter-spacing: 0; }
+  .bubble { position: absolute; right: 2px; top: -24px; z-index: 5; font-size: 2.5rem; line-height: 1; pointer-events: none; animation: pop 2.6s ease-out forwards; }
+  @keyframes pop { 0% { transform: scale(.2); opacity: 0; } 12% { transform: scale(1.25); opacity: 1; } 22%, 75% { transform: scale(1); opacity: 1; } 100% { transform: translateY(-14px); opacity: 0; } }
+  details { margin-top: 20px; }
+  summary { cursor: pointer; font-family: var(--title); font-size: 1.6rem; text-transform: uppercase; }
+  details ul { margin: 8px 0; padding-left: 1.2em; }
+  #ver { position: fixed; right: 8px; bottom: 6px; font-size: .7rem; color: var(--muted); pointer-events: none; }
+  @media (max-width: 420px) { .emos { grid-template-columns: repeat(4, 1fr); } }
+</style>
+</head>
+<body>
+<main class="page">
+  <a class="backlink" href="index.html">← Startseite</a>
+  <h1>4 Gewinnt</h1>
+
+  <div class="opts" id="modes" role="group" aria-label="Spielmodus"></div>
+
+  <div class="online hidden" id="online">
+    <div id="choose">
+      <input id="name" type="text" maxlength="14" placeholder="Dein Name" autocomplete="off" aria-label="Dein Name">
+      <div class="row">
+        <button type="button" id="host">Raum erstellen</button>
+        <span>oder</span>
+        <input id="code" type="text" maxlength="4" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Raumcode">
+        <button type="button" class="sec" id="join">Beitreten</button>
+      </div>
+    </div>
+    <div id="info" aria-live="polite"></div>
+    <div class="row" id="bots"></div>
+  </div>
+
+  <div class="players" id="players"></div>
+  <div class="status" id="status" aria-live="polite"></div>
+
+  <div class="board">
+    <svg viewBox="0 0 724 624" aria-hidden="true">
+      <rect x="6" y="6" width="712" height="612" rx="26" fill="#101215"/>
+      <circle class="ghost" id="ghost" r="43"/>
+      <g id="discs"></g>
+      <path id="plate" fill="var(--blue)" stroke="var(--ink)" stroke-width="4" fill-rule="evenodd"/>
+      <g id="rings"></g>
+    </svg>
+    <div class="cols" id="cols"></div>
+  </div>
+
+  <div class="emos hidden" id="emos" role="group" aria-label="Mit Smiley reagieren"></div>
+  <div class="acts" id="acts"></div>
+
+  <details><summary>Regeln</summary>
+    <ul>
+      <li>Abwechselnd lässt jeder einen Stein in eine Spalte fallen. Er landet auf dem untersten freien Platz.</li>
+      <li>Wer zuerst vier eigene Steine in einer Reihe hat, gewinnt: waagerecht, senkrecht oder diagonal.</li>
+      <li>Ist das Brett voll, ohne dass jemand vier hat, endet die Runde unentschieden.</li>
+      <li>Nach jeder Runde fängt der andere an.</li>
+    </ul>
+  </details>
+</main>
+<div id="ver">2027-01-01-17-25</div>
+
+<script>
+'use strict';
+/* ============================================================
+   Computergegner (läuft als Worker, damit die Seite nicht hängt)
+   Brett: 42 Felder, Index = Reihe * 7 + Spalte, Reihe 0 ist unten.
+   0 leer, 1 Rot, 2 Gelb
+   ============================================================ */
+function Engine() {
+  const wins = [], at = Array.from({ length: 42 }, () => []);
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 7; x++) for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [-1, 1]]) {
+    const ex = x + 3 * dx, ey = y + 3 * dy; if (ex < 0 || ex > 6 || ey > 5) continue;
+    const w = [0, 1, 2, 3].map(k => (y + k * dy) * 7 + x + k * dx);
+    w.forEach(p => at[p].push(wins.length)); wins.push(w);
+  }
+  function move(a) {
+    const b = new Int8Array(42), h = new Int8Array(7), cnt = [null, new Int8Array(wins.length), new Int8Array(wins.length)];
+    const V = [0, 1, 6, 22, 0], me = a.cur, ORD = [3, 2, 4, 1, 5, 0, 6];
+    const SZ = 1 << 18, Z = new Int32Array(168).map(() => Math.random() * 4294967296 | 0);
+    const tKey = new Int32Array(SZ), tVal = new Int16Array(SZ), tInf = new Int16Array(SZ);
+    let score = 0, n = 0, h1 = 0, h2 = 0;                /* score aus Sicht von Rot */
+    function put(x, c, d) {
+      if (d < 0) h[x]--;
+      const p = h[x] * 7 + x, own = cnt[c], opp = cnt[3 - c], s = c === 1 ? 1 : -1;
+      for (const i of at[p]) {
+        if (opp[i]) { if (d > 0 ? !own[i] : own[i] === 1) score += s * d * V[opp[i]]; }
+        else score += s * (V[own[i] + d] - V[own[i]]);
+        own[i] += d;
+      }
+      b[p] = d > 0 ? c : 0; n += d; h1 ^= Z[p * 2 + c - 1]; h2 ^= Z[84 + p * 2 + c - 1];
+      if (d > 0) h[x]++;
+    }
+    const hits = (x, c) => { if (h[x] > 5) return false; for (const i of at[h[x] * 7 + x]) if (cnt[c][i] === 3) return true; return false; };
+    for (let p = 0; p < 42; p++) if (a.board[p]) put(p % 7, a.board[p], 1);
+
+    const free = ORD.filter(x => h[x] < 6), rand = l => l[Math.random() * l.length | 0];
+    const win = free.find(x => hits(x, me)); if (win !== undefined) return win;
+    const must = free.filter(x => hits(x, 3 - me));
+    if (a.level === 'easy') {
+      if (must.length && Math.random() < .75) return must[0];
+      const ok = free.filter(x => { put(x, me, 1); const bad = hits(x, 3 - me); put(x, me, -1); return !bad; });
+      const l = ok.length && Math.random() < .8 ? ok : free;
+      return rand(l.concat(l.filter(x => x > 1 && x < 5)));
+    }
+    if (must.length) return must[0];
+    if (n < 2 && h[3] < 2) return 3;
+
+    const end = Date.now() + (a.ms || 900); let stop = false, nodes = 0;
+    /* Gewinnwert hängt nur von der Steinzahl ab: früh gewinnen, spät verlieren */
+    function search(c, d, al, be) {
+      if ((++nodes & 1023) === 0 && Date.now() > end) stop = true;
+      if (stop || n === 42) return 0;
+      for (let x = 0; x < 7; x++) if (hits(x, c)) return 10000 - n;
+      let block = -1;
+      for (let x = 0; x < 7; x++) if (hits(x, 3 - c)) { if (block >= 0) return n - 9999; block = x; }
+      if (block >= 0) { put(block, c, 1); const s = -search(3 - c, d, -be, -al); put(block, c, -1); return s; }
+      if (d <= 0) return c === 1 ? score : -score;
+      const k = (h1 ^ c) & (SZ - 1), a0 = al; let first = -1;
+      if (tKey[k] === h2 && tInf[k]) {
+        const f = tInf[k] & 3, v = tVal[k]; first = (tInf[k] >> 2) & 7;
+        if (tInf[k] >> 5 >= d) { if (f === 1 || (f === 2 && v >= be) || (f === 3 && v <= al)) return v; }
+      }
+      let best = -32000, bx = 3;
+      for (let i = -1; i < 7; i++) {
+        const x = i < 0 ? first : ORD[i]; if (x < 0 || h[x] > 5 || (i >= 0 && x === first)) continue;
+        put(x, c, 1); const s = -search(3 - c, d - 1, -be, -al); put(x, c, -1);
+        if (stop) return 0;
+        if (s > best) { best = s; bx = x; } if (s > al) al = s; if (al >= be) break;
+      }
+      tKey[k] = h2; tVal[k] = best; tInf[k] = d << 5 | bx << 2 | (best >= be ? 2 : best <= a0 ? 3 : 1);
+      return best;
+    }
+    let list = free, best = free[0];
+    for (let d = 2; d <= 42 - n && !stop; d++) {
+      let al = -32000; const res = [];
+      for (const x of list) {
+        put(x, me, 1); const s = -search(3 - me, d - 1, -32000, -al); put(x, me, -1);
+        if (stop) break;
+        res.push([s, x]); if (s > al) { al = s; best = x; }
+      }
+      if (stop || al > 9000) break;
+      list = res.sort((p, q) => q[0] - p[0]).map(r => r[1]);
+    }
+    return best;
+  }
+  return { move, wins };
+}
+
+/* ============================================================
+   Spielregeln. Platz 0 = Rot (Host), Platz 1 = Gelb
+   ============================================================ */
+const engine = Engine();
+const BOTN = ['Fuchs', 'Blitz', 'Pixel', 'Nudel', 'Keks', 'Rakete', 'Waschbär', 'Mondlicht', 'Turbo', 'Zimt', 'Pinguin', 'Funke', 'Wolke', 'Tiger', 'Maus', 'Comet', 'Gustav', 'Lotte', 'Mops', 'Otto'];
+const EMOS = ['😀', '😂', '😎', '🤔', '😮', '😭', '😡', '👍'];
+const botName = () => '🤖 ' + BOTN[Math.random() * BOTN.length | 0];
+
+const fresh = (names, bot) => ({ b: Array(42).fill(0), turn: 0, start: 0, mv: [], over: false, win: -1, line: [], wins: [0, 0], draws: 0, names, bot: bot || '' });
+function nextRound() {
+  const s = S.mv.length ? 1 - S.start : S.start;
+  Object.assign(S, { b: Array(42).fill(0), turn: s, start: s, mv: [], over: false, win: -1, line: [] });
+}
+function drop(x) {
+  let y = 0; while (y < 6 && S.b[y * 7 + x]) y++;
+  if (S.over || y > 5) return false;
+  const p = y * 7 + x, c = S.turn + 1; S.b[p] = c; S.mv.push(x);
+  const l = engine.wins.filter(w => w.includes(p) && w.every(q => S.b[q] === c));
+  if (l.length) { S.over = true; S.win = S.turn; S.line = [...new Set(l.flat())]; S.wins[S.turn]++; }
+  else if (S.mv.length === 42) { S.over = true; S.draws++; }
+  else S.turn = 1 - S.turn;
+  return true;
+}
+function undoOne() {
+  if (S.over) { if (S.win >= 0) S.wins[S.win]--; else S.draws--; S.over = false; S.win = -1; S.line = []; }
+  else S.turn = 1 - S.turn;
+  const x = S.mv.pop(); let y = 5; while (!S.b[y * 7 + x]) y--; S.b[y * 7 + x] = 0;
+}
+
+/* ============================================================
+   Ablauf
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+let S, mode = 'two', me = 0, think = 0, lock = 0;
+const here = () => mode !== 'online' || connected || (me === 0 && !!S.bot);          /* Gegner da? */
+const myTurn = () => !S.over && here() && (mode === 'two' || S.turn === me);
+
+function play(x) {
+  if (!myTurn() || S.b[35 + x] || Date.now() < lock) return;
+  lock = Date.now() + 300;                         /* Doppeltipp soll nicht zweimal setzen */
+  if (mode === 'online' && me === 1) { conn.send({ t: 'move', x, n: S.mv.length }); return; }
+  drop(x); changed();
+}
+function changed() { sendState(); render(); cpu(); }
+function again() {
+  if (mode === 'online' && me === 1) { if (connected) conn.send({ t: 'again' }); return; }
+  think++; nextRound(); changed();
+}
+function takeBack() {
+  if (mode === 'online' || !S.mv.length) return;
+  think++; undoOne();
+  if (S.bot) while (S.turn !== 0 && S.mv.length) undoOne();
+  render(); cpu();
+}
+function cpu() {
+  if (!S.bot || me !== 0) return;
+  if (S.over) { if (Math.random() < .7) botEmo(S.win === 1 ? [2, 1, 0] : S.win === 0 ? [5, 6, 7] : [3, 7]); return; }
+  if (S.turn !== 1) return;
+  const id = ++think, t0 = Date.now();
+  ask({ board: S.b, cur: 2, level: S.bot }, x => setTimeout(() => {
+    if (id !== think || !S.bot) return;
+    drop(x); if (!S.over && Math.random() < .07) botEmo([0, 2, 3, 4]);
+    changed();
+  }, Math.max(0, 900 - (Date.now() - t0))));
+}
+let worker = null, askId = 0; const waiting = new Map();
+function ask(a, cb) {
+  const id = ++askId, local = () => setTimeout(() => cb(engine.move(a)), 600);
+  try {
+    if (worker === null) {
+      worker = new Worker(URL.createObjectURL(new Blob(['const E=(' + Engine + ')();onmessage=e=>postMessage({id:e.data.id,x:E.move(e.data.a)})'], { type: 'text/javascript' })));
+      worker.onmessage = e => { const w = waiting.get(e.data.id); waiting.delete(e.data.id); if (w) w.cb(e.data.x); };
+      worker.onerror = () => { worker = false; const l = [...waiting.values()]; waiting.clear(); l.forEach(w => w.local()); };
+    }
+    if (!worker) return local();
+    waiting.set(id, { cb, local }); worker.postMessage({ id, a });
+  } catch (e) { worker = false; local(); }
+}
+function setMode(m) {
+  mode = m; think++; lock = 0; cleanup(); me = 0;
+  S = m === 'two' ? fresh(['Rot', 'Gelb']) : m === 'online' ? fresh(['Du', '–']) : fresh(['Du', botName()], m);
+  showChoose(); render();
+}
+
+/* ---------- Smileys ---------- */
+let emoT = 0;
+function bubble(seat, i) {
+  const c = $('players').children[seat]; if (!c || !EMOS[i]) return;
+  c.querySelectorAll('.bubble').forEach(e => e.remove());
+  const e = document.createElement('span'); e.className = 'bubble'; e.textContent = EMOS[i];
+  c.append(e); setTimeout(() => e.remove(), 2600);
+}
+function react(i) {
+  if (Date.now() - emoT < 500 || !here()) return; emoT = Date.now();
+  bubble(me, i); if (connected) conn.send({ t: 'emo', i });
+  if (S.bot && me === 0 && Math.random() < .6) botEmo([0, 1, 2, 3, 7]);
+}
+function botEmo(l) {
+  if (mode !== 'online') return;
+  setTimeout(() => { if (S.bot && mode === 'online') bubble(1, l[Math.random() * l.length | 0]); }, 700 + Math.random() * 900);
+}
+
+/* ---------- Online (PeerJS): Host rechnet das Spiel ---------- */
+const PRE = 'tv-vier-', ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+let peer = null, conn = null, connected = false, room = '';
+const cleanName = (t, d) => String(t || '').trim().slice(0, 14) || d;
+const myName = d => { const n = cleanName($('name').value, ''); try { localStorage.setItem('spielname', n); } catch (e) {} return n || d; };
+const sendState = () => { if (mode === 'online' && me === 0 && connected) conn.send({ t: 'state', s: S }); };
+function cleanup() {
+  const c = conn, p = peer; conn = peer = null; connected = false; room = '';
+  try { c && c.close(); } catch (e) {} try { p && p.destroy(); } catch (e) {}
+}
+function showChoose(t) { $('choose').classList.remove('hidden'); $('info').textContent = t || ''; }
+function showRoom(t) { $('choose').classList.add('hidden'); $('info').innerHTML = `<div class="code">${esc(room)}</div>${esc(t)}`; }
+const noNet = () => typeof Peer === 'undefined' && (showChoose('Der Online-Modus braucht eine Internetverbindung.'), true);
+
+function hostRoom() {
+  if (noNet()) return;
+  cleanup(); think++; me = 0; S = fresh([myName('Rot'), '–']);
+  const code = Array.from({ length: 4 }, () => ABC[Math.random() * ABC.length | 0]).join('');
+  $('choose').classList.add('hidden'); $('info').textContent = 'Raum wird erstellt …'; render();
+  const p = peer = new Peer(PRE + code);
+  p.on('open', () => { if (p !== peer || room) return; room = code; showRoom('Warte auf Mitspieler …'); render(); });
+  p.on('connection', c => {
+    c.on('data', m => {
+      if (p !== peer || !m) return;
+      if (m.t === 'hello') {
+        const n = cleanName(m.n, 'Gelb');
+        if (connected && conn !== c && conn.open && S.names[1] !== n) { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); return; }
+        const old = conn; conn = c; connected = true; if (old && old !== c) try { old.close(); } catch (e) {}
+        /* Derselbe Name kommt zurück: Runde läuft weiter. Sonst neues Spiel (auch wenn ein Bot da war) */
+        if (S.names[1] !== n) { think++; S = fresh([S.names[0], n]); }
+        showRoom('Verbunden.'); changed(); return;
+      }
+      if (c !== conn) return;
+      if (m.t === 'move') { if (!S.over && S.turn === 1 && m.n === S.mv.length && Number.isInteger(m.x) && m.x >= 0 && m.x < 7 && drop(m.x)) changed(); }
+      else if (m.t === 'again') { if (S.over) again(); }
+      else if (m.t === 'emo') bubble(1, m.i);
+    });
+    c.on('close', () => { if (c !== conn) return; conn = null; connected = false; showRoom('Mitspieler weg. Er kann mit dem Code zurückkommen, oder ein Bot übernimmt.'); render(); });
+  });
+  p.on('disconnected', () => { if (p === peer) try { p.reconnect(); } catch (e) {} });
+  p.on('error', e => {
+    if (p !== peer) return;
+    if (e.type === 'unavailable-id' && !room) return hostRoom();
+    if (room) return;
+    cleanup(); showChoose('Verbindung fehlgeschlagen. Bitte noch einmal versuchen.'); render();
+  });
+}
+function setBot(l) {
+  if (mode !== 'online' || me !== 0 || connected || !room) return;
+  think++;
+  if (!l) { S = fresh([S.names[0], '–']); showRoom('Warte auf Mitspieler …'); }
+  else { S.bot = l; S.names[1] = botName(); showRoom('Kommt jemand mit dem Code dazu, ersetzt er den Bot.'); }
+  changed();
+}
+function joinRoom() {
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 4) return showChoose('Bitte den 4-stelligen Code eingeben.');
+  if (noNet()) return;
+  cleanup(); think++; me = 1; S = fresh(['–', myName('Gelb')]);
+  $('choose').classList.add('hidden'); $('info').textContent = 'Verbinde …'; render();
+  const p = peer = new Peer();
+  const lost = t => { if (p !== peer) return; clearTimeout(timer); cleanup(); showChoose(t); render(); };
+  const timer = setTimeout(() => { if (!connected) lost('Keine Verbindung zum Raum. Bitte noch einmal versuchen.'); }, 20000);
+  p.on('open', () => {
+    if (p !== peer || conn) return;
+    const c = conn = p.connect(PRE + code, { reliable: true });
+    c.on('open', () => c.send({ t: 'hello', n: S.names[1] }));
+    c.on('data', m => {
+      if (p !== peer || !m) return;
+      if (m.t === 'full') return lost('In diesem Raum spielen schon zwei.');
+      if (m.t === 'emo') return bubble(0, m.i);
+      if (m.t !== 'state') return;
+      if (!connected) { connected = true; clearTimeout(timer); room = code; showRoom('Verbunden.'); }
+      S = m.s; render();
+    });
+    c.on('close', () => lost('Verbindung getrennt. Mit demselben Code und Namen geht es weiter.'));
+  });
+  p.on('error', e => { if (!connected) lost(e.type === 'peer-unavailable' ? 'Raum nicht gefunden. Code prüfen.' : 'Verbindung fehlgeschlagen. Bitte noch einmal versuchen.'); });
+}
+
+/* ============================================================
+   Anzeige
+   ============================================================ */
+const X = p => 62 + (p % 7) * 100, Y = p => 562 - (p / 7 | 0) * 100, COL = ['', 'var(--red)', 'var(--yellow)'];
+const svg = (n, a) => { const e = document.createElementNS('http://www.w3.org/2000/svg', n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+const shown = Array(42).fill(null);
+{
+  let d = 'M34 5 Q360 9 690 6 Q718 6 719 34 Q714 310 718 590 Q718 618 690 619 Q360 614 34 618 Q6 618 6 590 Q10 310 5 34 Q6 6 34 5Z';
+  for (let p = 0; p < 42; p++) d += `M${X(p) - 40} ${Y(p)}a40 40 0 1 0 80 0a40 40 0 1 0 -80 0Z`;
+  $('plate').setAttribute('d', d);
+  for (let x = 0; x < 7; x++) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'cell';
+    b.onclick = () => play(x);
+    b.onpointerenter = e => { if (e.pointerType === 'mouse') { hover = x; ghost(); } };
+    b.onpointerleave = () => { hover = -1; ghost(); };
+    b.onfocus = () => { if (b.matches(':focus-visible')) { hover = x; ghost(); } };
+    b.onblur = () => { hover = -1; ghost(); };
+    $('cols').append(b);
+  }
+  $('emos').innerHTML = EMOS.map((e, i) => `<button type="button" class="sec" data-emo="${i}" aria-label="Smiley ${e}">${e}</button>`).join('');
+}
+let hover = -1;
+function ghost() {
+  let p = hover; while (p >= 0 && p < 42 && S.b[p]) p += 7;
+  const on = p >= 0 && p < 42 && myTurn(), g = $('ghost'); g.style.opacity = on ? .4 : 0;
+  if (on) { g.setAttribute('cx', X(p)); g.setAttribute('cy', Y(p)); g.setAttribute('fill', COL[S.turn + 1]); }
+}
+function drawBoard() {
+  let neu = 0; for (let p = 0; p < 42; p++) if (S.b[p] && !(shown[p] && shown[p].c === S.b[p])) neu++;
+  for (let p = 0; p < 42; p++) {
+    const c = S.b[p], o = shown[p];
+    if (o && o.c === c) continue;
+    if (o) { o.g.remove(); shown[p] = null; }
+    if (!c) continue;
+    /* Rot mit Punkt, Gelb mit Ring: auch ohne Farbsehen zu unterscheiden */
+    const g = svg('g', {}); g.append(svg('circle', { cx: X(p), cy: Y(p), r: 44, fill: COL[c] }));
+    g.append(c === 1 ? svg('circle', { cx: X(p), cy: Y(p), r: 9, fill: 'rgba(0,0,0,.4)' }) : svg('circle', { cx: X(p), cy: Y(p), r: 24, fill: 'none', stroke: 'rgba(0,0,0,.4)', 'stroke-width': 6 }));
+    if (neu === 1) { const f = 6 - (p / 7 | 0); g.setAttribute('class', 'drop'); g.style.setProperty('--from', -f * 100 + 'px'); g.style.setProperty('--t', 250 + Math.sqrt(f) * 130 + 'ms'); }
+    $('discs').append(g); shown[p] = { c, g };
+  }
+  const key = S.line.join(); if ($('rings').dataset.k !== key) { $('rings').dataset.k = key; $('rings').replaceChildren(...S.line.map(p => svg('circle', { class: 'ring', cx: X(p), cy: Y(p), r: 40 }))); }
+}
+function statusText() {
+  if (!here()) return !peer ? 'Raum erstellen oder Code eingeben' : 'Noch kein Mitspieler';
+  const nm = S.names.map(esc);
+  if (S.over) return S.win < 0 ? 'Unentschieden: Das Brett ist voll.' : mode !== 'two' && S.win === me ? '<b>Du gewinnst!</b>' : `<b>${nm[S.win]} gewinnt!</b>`;
+  if (mode !== 'two' && S.turn === me) return 'Du bist dran';
+  return nm[S.turn] + (S.bot && S.turn === 1 ? ' denkt nach …' : ' ist dran');
+}
+let chipKey = '';
+function render() {
+  $('modes').innerHTML = [['two', 'Zu zweit'], ['easy', 'Computer: leicht'], ['hard', 'Computer: schwer'], ['online', 'Online']]
+    .map(m => `<button type="button" class="sec" data-mode="${m[0]}" aria-pressed="${m[0] === mode}">${m[1]}</button>`).join('');
+  const on = mode === 'online';
+  $('online').classList.toggle('hidden', !on);
+  $('bots').innerHTML = !on || me || !room || connected ? '' : S.bot ? '<button type="button" class="sec" data-bot="">Bot entfernen</button>'
+    : '<button type="button" class="sec" data-bot="easy">+ Bot: leicht</button><button type="button" class="sec" data-bot="hard">+ Bot: schwer</button>';
+  /* Spielerfelder nur bei Änderung neu bauen und laufende Smileys behalten */
+  const h = [0, 1].map(s => `<div class="chip ${here() && !S.over && S.turn === s ? 'turn' : ''}"><span class="disc ${s ? 'y' : ''}"></span><span class="who">${esc(S.names[s])}${on && s === me && S.names[s] !== 'Du' ? ' (du)' : ''}<small>Siege: ${Number(S.wins[s])}</small></span></div>`);
+  if (chipKey !== h.join('')) {
+    const keep = [0, 1].map(s => $('players').children[s] && $('players').children[s].querySelector('.bubble'));
+    chipKey = h.join(''); $('players').innerHTML = chipKey;
+    keep.forEach((e, s) => e && $('players').children[s].append(e));
+  }
+  $('status').innerHTML = statusText();
+  drawBoard();
+  [...$('cols').children].forEach((b, x) => {
+    const full = !!S.b[35 + x]; b.disabled = S.over || !here() || full;
+    b.setAttribute('aria-label', `Spalte ${x + 1}${full ? ', voll' : ''}`);
+  });
+  ghost();
+  $('emos').classList.toggle('hidden', !on || !here());
+  $('acts').innerHTML = (S.over ? `<button type="button" data-act="again"${here() ? '' : ' disabled'}>Neue Runde</button>` : '')
+    + (on ? '' : `<button type="button" class="sec" data-act="undo"${S.mv.length ? '' : ' disabled'}>Zurück</button>`)
+    + (S.draws ? `<span class="small" style="align-self:center">Unentschieden: ${Number(S.draws)}</span>` : '');
+}
+document.querySelector('main').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return; const d = t.dataset;
+  if (d.mode) { if (d.mode !== mode || d.mode !== 'online') setMode(d.mode); }
+  else if ('bot' in d) setBot(d.bot);
+  else if (d.emo) react(+d.emo);
+  else if (d.act === 'again') again();
+  else if (d.act === 'undo') takeBack();
+});
+$('host').addEventListener('click', hostRoom);
+$('join').addEventListener('click', joinRoom);
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
+try { $('name').value = localStorage.getItem('spielname') || ''; } catch (e) {}
+setMode('two');
+</script>
+</body>
+</html>
