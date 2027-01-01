@@ -37,7 +37,7 @@
 @media(max-width:560px){.card{width:54px;height:80px;font-size:20px}.card.big{width:70px;height:104px}}
 </style></head><body>
 <div class="page wide"><a class="backlink" href="index.html">← Startseite</a>
-<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-12</div>
+<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-21</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 /* Hell: rot/gelb/grün/blau – Dunkel: pink/türkis/orange/lila. Werte: 1-9, D=Zieh, R=Retour, S=Aussetzen, F=Flip, W=Farbwahl, X=Farbwahl+Zieh */
@@ -56,7 +56,7 @@ NM.c={D:'Zieh 2',R:'Retour',S:'Aussetzen',W:'Farbenwahl',X:'Farbenwahl Zieh 4'};
 NM.e={D:'Hit 2',R:'Retour',S:'Aussetzen',A:'Alle ablegen',W:'Farbenwahl',E:'Extreme Hit',Q:'Farbenwahl Hit 4'};
 const CAPX={e:{D:'HIT',Q:'HIT',E:'EXTREME',A:'ALLE'},s:{W:'= 2',N:'1–10'}};
 const MODES={classic:'Uno',flip:'Uno Flip',extreme:'Uno Extreme',dos:'DOS'};
-const MDESC={dos:'Für 2–4 Spieler: Zwei Karten liegen in der Mitte. Lege eine Karte mit gleicher Zahl oder zwei Karten, deren Summe passt. Oder lege einfach eine Karte mit gleicher Farbe darauf. Passen Zahl und Farbe bei einem Doppelzug, ziehen alle anderen eine Karte. Es gibt zwei Ablagestapel: Die gelegte Karte bleibt oben liegen, wie bei Uno. 200 Punkte gewinnen.',classic:'Klassisches Uno mit 108 Karten: Farbwahl Zieh 4 mit Anfechtung, 500 Punkte gewinnen.',
+const MDESC={dos:'Für 2–4 Spieler: Zwei Karten liegen in der Mitte. Lege eine Karte mit gleicher Zahl oder zwei Karten in der Farbe der Stapelkarte, deren Summe passt. Oder lege einfach eine Karte mit gleicher Farbe darauf. Bei einer Summe ziehen alle anderen eine Karte. Es gibt zwei Ablagestapel: Die gelegte Karte bleibt oben liegen, wie bei Uno. 200 Punkte gewinnen.',classic:'Klassisches Uno mit 108 Karten: Farbwahl Zieh 4 mit Anfechtung, 500 Punkte gewinnen.',
  flip:'Doppelseitiges Deck: Eine Flip-Karte wechselt zwischen heller und dunkler Seite (Regeln laut Mattel-Anleitung).',
  extreme:'Statt zu ziehen drückst du den Launcher: Er schießt zufällig 0 bis 6 Karten. Dazu Hit 2, Farbwahl Hit 4, Extreme Hit und Alle ablegen.'};
 const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Comet','Gustav','Lotte','Mops','Otto'];
@@ -98,7 +98,7 @@ function dmatch(cs,pile){let best=-1;
   for(const [pv,pc] of dopts(pile)){
     if(cs.length===1){for(const [v,c] of dopts(cs[0]))if(v===pv)best=Math.max(best,c===pc?1:0);
       if(pile.v!=='W'&&cs[0].v!=='W'&&cs[0].c===pile.c)best=Math.max(best,0)}
-    else{for(const [v1,c1] of dopts(cs[0]))for(const [v2,c2] of dopts(cs[1]))if(v1+v2===pv)best=Math.max(best,c1===pc&&c2===pc?2:0)}}
+    else{for(const [v1,c1] of dopts(cs[0]))for(const [v2,c2] of dopts(cs[1]))if(v1+v2===pv&&c1===pc&&c2===pc)best=2}}
   return best}
 function dosNext(i){const p=G.pl[i];G.used=[];G.b1=0;G.b2=0;G.drew=false;G.need=0;G.ph='play';
   if(p.hand.length===2&&!p.uno)G.vuln=i;G.cur=nx(i)}
@@ -304,7 +304,7 @@ function dosHand(i){const v=view;if(v.cur!==v.me)return;
   const k=sel.indexOf(i);if(k>=0)sel.splice(k,1);else{if(sel.length>=2)sel.shift();sel.push(i)}render()}
 function dosPile(k){const v=view;if(v.ph!=='play'||v.cur!==v.me||v.used.includes(k))return;
   if(!sel.length){toast('Wähle zuerst 1–2 Handkarten aus.');return}
-  if(dmatch(sel.map(x=>v.hand[x]),v.cr[k])<0){toast('Das passt nicht: Zahl, Summe oder Farbe muss zur Mittelkarte passen.');return}
+  if(dmatch(sel.map(x=>v.hand[x]),v.cr[k])<0){toast('Das passt nicht: Zahl, Farbe oder eine Summe aus zwei Karten in Stapelfarbe muss zur Mittelkarte passen.');return}
   const c=sel.slice();sel=[];send({t:'dmatch',cards:c,pile:k})}
 function clickCard(i){
   if(view.mode==='dos')return dosHand(i);
@@ -337,7 +337,7 @@ function render(){
   if(v.mode==='dos'){
     if(ph==='end'){}
     else if(ph==='bonus')status=myTurn?`Lege ${v.need} Bonuskarte${v.need===1?'':'n'} aus deiner Hand in die Mitte (Karte antippen).`:`${esc(v.pl[v.cur].name)} legt Bonuskarten …`;
-    else status=myTurn?(v.used.length?'Weitere Karten anlegen oder „Zug beenden“.':v.drew?'Du hast gezogen – lege an oder passe.':'Wähle 1–2 Handkarten (gleiche Zahl, Summe oder einfach gleiche Farbe) und tippe auf eine Mittelkarte – oder ziehe vom Stapel.'):`${esc(v.pl[v.cur].name)} ist dran.`}
+    else status=myTurn?(v.used.length?'Weitere Karten anlegen oder „Zug beenden“.':v.drew?'Du hast gezogen – lege an oder passe.':'Wähle 1–2 Handkarten (gleiche Zahl, Summe in Stapelfarbe oder einfach gleiche Farbe) und tippe auf eine Mittelkarte – oder ziehe vom Stapel.'):`${esc(v.pl[v.cur].name)} ist dran.`}
   try{document.title=mine?'▶ Du bist dran! – Uno':'Uno Online'}catch(e){}
   if(mine&&!wasMine&&navigator.vibrate)try{navigator.vibrate(200)}catch(e){}
   wasMine=mine;
