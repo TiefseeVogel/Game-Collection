@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Go &amp; Go Bang</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="netconfig.js"></script>
+<link rel="stylesheet" href="style.css">
+<style>
+  .page { --page-w: 680px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .opts button { flex: 1 1 auto; padding: 8px 14px; }
+  .online { text-align: center; margin: 12px 0; }
+  .online .row { justify-content: center; }
+  .online input { width: 6rem; text-align: center; text-transform: uppercase; }
+  .players { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 6px; }
+  .players .chip { gap: 10px; padding: 8px 16px; }
+  .players small { display: block; color: var(--muted); font-size: .9rem; line-height: 1.2; }
+  .stone { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--ink); background: #17191c; }
+  .stone.w { background: #f4f1e8; }
+  .status { min-height: 3.4em; padding-bottom: 6px; display: grid; place-content: center; text-align: center; font-size: 1.2rem; line-height: 1.4; }
+  #board { display: block; width: 100%; aspect-ratio: 1; border: 2px solid var(--ink); border-radius: var(--r); cursor: pointer; touch-action: manipulation; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .acts button { flex: 1 1 auto; padding: 10px 14px; }
+  details { margin-top: 20px; }
+  summary { cursor: pointer; font-family: var(--title); font-size: 1.6rem; text-transform: uppercase; }
+  details ul { margin: 8px 0; padding-left: 1.2em; }
+</style>
+</head>
+<body>
+<main class="page">
+  <a class="backlink" href="index.html">← Startseite</a>
+  <h1 id="title">Go</h1>
+
+  <div class="opts" id="o-game" role="group" aria-label="Spiel"></div>
+  <div class="opts" id="o-size" role="group" aria-label="Brettgröße"></div>
+  <div class="opts" id="o-mode" role="group" aria-label="Spielmodus"></div>
+
+  <div class="online hidden" id="online">
+    <div class="row" id="choose">
+      <button type="button" id="host">Raum erstellen</button>
+      <span>oder</span>
+      <input id="code" type="text" maxlength="4" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Raumcode">
+      <button type="button" class="sec" id="join">Beitreten</button>
+    </div>
+    <div id="info" aria-live="polite"></div>
+  </div>
+
+  <div class="players" id="players"></div>
+  <div class="status" id="status" aria-live="polite"></div>
+  <canvas id="board" tabindex="0" role="application" aria-label="Spielbrett. Pfeiltasten bewegen, Eingabetaste setzt."></canvas>
+  <div class="acts" id="acts"></div>
+
+  <details id="rules"><summary>Regeln</summary><div id="rulestext"></div></details>
+</main>
+
+<script>
+'use strict';
+/* ============================================================
+   Computergegner. Läuft als Worker, damit die Seite nicht hängt.
+   Brett: Array n*n, 0 leer, 1 Schwarz, 2 Weiß
+   ============================================================ */
+function Engine() {
+  const now = () => Date.now();
+
+  /* ---------- Go: Brett mit Rand, Ketten und Pseudofreiheiten ---------- */
+  function GoSim(n) {
+    const W = n + 2, N = W * W, D = [1, -1, W, -W], X = [W + 1, W - 1, -W - 1, -W + 1];
+    const col = new Int8Array(N).fill(3), head = new Int16Array(N), nxt = new Int16Array(N),
+      lib = new Int16Array(N), cnt = new Int16Array(N), sum = new Float64Array(N), sq = new Float64Array(N),
+      emp = new Int16Array(N), pos = new Int16Array(N);
+    const arrs = [col, head, nxt, lib, cnt, sum, sq, emp, pos];
+    let ne = 0, ko = -1;
+    const pts = [];
+    for (let y = 1; y <= n; y++) for (let x = 1; x <= n; x++) pts.push(y * W + x);
+    function clear() { ne = 0; ko = -1; for (const p of pts) { col[p] = 0; pos[p] = ne; emp[ne++] = p; } }
+    function take(p) { const i = pos[p], l = emp[--ne]; emp[i] = l; pos[l] = i; }
+    function give(p) { pos[p] = ne; emp[ne++] = p; }
+    const atari = h => lib[h] * sq[h] === sum[h] * sum[h];
+    function remove(h) {
+      let s = h;
+      do { col[s] = 0; give(s); s = nxt[s]; } while (s !== h);
+      do {
+        for (let d = 0; d < 4; d++) { const q = s + D[d], c = col[q]; if (c === 1 || c === 2) { const g = head[q]; lib[g]++; sum[g] += s; sq[g] += s * s; } }
+        s = nxt[s];
+      } while (s !== h);
+    }
+    function place(p, c) {
+      take(p); col[p] = c; head[p] = p; nxt[p] = p; cnt[p] = 1; lib[p] = 0; sum[p] = 0; sq[p] = 0; ko = -1;
+      for (let d = 0; d < 4; d++) {
+        const q = p + D[d], k = col[q];
+        if (k === 0) { lib[p]++; sum[p] += q; sq[p] += q * q; }
+        else if (k !== 3) { const g = head[q]; lib[g]--; sum[g] -= p; sq[g] -= p * p; }
+      }
+      let taken = 0, cap = -1;
+      for (let d = 0; d < 4; d++) {
+        const q = p + D[d], k = col[q];
+        if (k === c) {
+          let a = head[p], b = head[q];
+          if (a !== b) {
+            if (cnt[a] < cnt[b]) { const t = a; a = b; b = t; }
+            let s = b; do { head[s] = a; s = nxt[s]; } while (s !== b);
+            const t = nxt[a]; nxt[a] = nxt[b]; nxt[b] = t;
+            cnt[a] += cnt[b]; lib[a] += lib[b]; sum[a] += sum[b]; sq[a] += sq[b];
+          }
+        }
+      }
+      for (let d = 0; d < 4; d++) {
+        const q = p + D[d];
+        if (col[q] === 3 - c && lib[head[q]] === 0) { const h = head[q]; taken += cnt[h]; cap = q; remove(h); }
+      }
+      if (taken === 1 && cnt[head[p]] === 1 && lib[head[p]] === 1) ko = cap;
+    }
+    function legal(p, c) {
+      if (col[p] !== 0 || p === ko) return false;
+      for (let d = 0; d < 4; d++) {
+        const q = p + D[d], k = col[q];
+        if (k === 0) return true;
+        if (k === c) { if (!atari(head[q])) return true; }
+        else if (k !== 3 && atari(head[q])) return true;
+      }
+      return false;
+    }
+    function eye(p, c) {
+      for (let d = 0; d < 4; d++) { const k = col[p + D[d]]; if (k !== c && k !== 3) return false; }
+      let bad = 0, edge = 0;
+      for (let d = 0; d < 4; d++) { const k = col[p + X[d]]; if (k === 3) edge = 1; else if (k === 3 - c) bad++; }
+      return bad + edge < 2;
+    }
+    const empties = p => { let r = 0; for (let d = 0; d < 4; d++) if (col[p + D[d]] === 0) r++; return r; };
+    /* würde ein Zug auf p die eigene Kette sofort ins Atari stellen? (grob) */
+    function selfAtari(p, c) {
+      if (empties(p) >= 2) return false;
+      for (let d = 0; d < 4; d++) {
+        const q = p + D[d], k = col[q];
+        if (k === c && lib[head[q]] > 2 && !atari(head[q])) return false;
+        if (k === 3 - c && atari(head[q])) return false;
+      }
+      return true;
+    }
+    function reply(last, c) {
+      if (last < 0) return -1;
+      if (col[last] === 3 - c && atari(head[last])) { const h = head[last], l = sum[h] / lib[h]; if (legal(l, c)) return l; }
+      for (let d = 0; d < 4; d++) {
+        const q = last + D[d];
+        if (col[q] === c && atari(head[q])) { const h = head[q], l = sum[h] / lib[h]; if (legal(l, c) && !selfAtari(l, c)) return l; }
+      }
+      return -1;
+    }
+    /* Zufallspartie zu Ende spielen, Züge in seq mitschreiben */
+    function playout(c, last, seq) {
+      let passes = 0, max = n * n * 3;
+      while (passes < 2 && max-- > 0) {
+        let m = Math.random() < .9 ? reply(last, c) : -1;
+        if (m < 0 && ne) {
+          let i = Math.random() * ne | 0;
+          for (let k = 0; k < ne; k++) { const p = emp[i]; if (legal(p, c) && !eye(p, c)) { m = p; break; } if (++i === ne) i = 0; }
+        }
+        if (m < 0) passes++; else { passes = 0; place(m, c); }
+        if (seq) seq.push(m);
+        last = m; c = 3 - c;
+      }
+    }
+    /* Gebietswertung am Ende der Zufallspartie: + Schwarz, - Weiß */
+    function area(own) {
+      let s = 0;
+      for (const p of pts) {
+        let k = col[p];
+        if (k === 0) { let b = 0, w = 0; for (let d = 0; d < 4; d++) { const c = col[p + D[d]]; if (c === 1) b++; else if (c === 2) w++; } k = b && !w ? 1 : w && !b ? 2 : 0; }
+        const v = k === 1 ? 1 : k === 2 ? -1 : 0;
+        s += v; if (own) own[p] += v;
+      }
+      return s;
+    }
+    return {
+      W, pts, col, head, D, place, legal, eye, atari, empties, selfAtari, reply, playout, area, lib, sum,
+      load(board) { clear(); board.forEach((v, i) => { if (v) place(pts[i], v); }); ko = -1; },
+      save: () => ({ a: arrs.map(a => a.slice()), ne, ko }),
+      restore(s) { for (let i = 0; i < arrs.length; i++) arrs[i].set(s.a[i]); ne = s.ne; ko = s.ko; }
+    };
+  }
+
+  /* Besitz jedes Punkts: +1 Schwarz … -1 Weiß */
+  function ownership(board, n, runs, c) {
+    const g = GoSim(n), own = new Float64Array(g.W * g.W); g.load(board); const s = g.save();
+    for (let i = 0; i < runs; i++) { g.restore(s); g.playout(c ? c : 1 + (i & 1), -1); g.area(own); }
+    return g.pts.map(p => own[p] / runs);
+  }
+
+  /* a: {board,n,cur,legal:[Index],last,komi,passed,level} -> Index, -1 Passen, -2 Aufgeben */
+  function goMove(a) {
+    const g = GoSim(a.n), me = a.cur, own = new Float64Array(g.W * g.W);
+    g.load(a.board); const root0 = g.save(), ok = new Set(a.legal.map(i => g.pts[i]));
+    const last0 = a.last >= 0 ? g.pts[a.last] : -1;
+    const line = p => { const x = p % g.W, y = p / g.W | 0; return Math.min(x, y, a.n + 1 - x, a.n + 1 - y); };
+    const dist = (p, q) => Math.abs(p % g.W - q % g.W) + Math.abs((p / g.W | 0) - (q / g.W | 0));
+    const node = m => ({ m, v: 0, w: 0, rv: 0, rw: 0, ch: null });
+    function expand(nd, c, last, root) {
+      nd.ch = [];
+      const rep = g.reply(last, c);
+      for (const p of g.pts) {
+        if (root ? !ok.has(p) : !g.legal(p, c)) continue;
+        if (g.eye(p, c)) continue;
+        const k = node(p); let v = 10, w = 5;
+        const add = (q, good) => { v += q; if (good) w += q; };
+        if (g.selfAtari(p, c)) add(12, false);
+        if (p === rep) add(18, true);
+        for (const d of g.D) { const q = p + d; if (g.col[q] === 3 - c && g.atari(g.head[q])) add(14, true); else if (g.col[q] === c && g.atari(g.head[q]) && g.empties(p) > 1) add(10, true); }
+        if (last >= 0) { const e = dist(p, last); if (e <= 2) add(8, true); else if (e <= 4) add(3, true); }
+        const l = line(p);
+        if (g.empties(p) + (l === 1 ? 1 : 0) === 4) { if (l === 1) add(14, false); else if (l === 2) add(6, false); else if (l <= 4) add(a.n > 9 ? 7 : 4, true); }
+        k.rv = v; k.rw = w; nd.ch.push(k);
+      }
+      nd.ch.push(Object.assign(node(-1), { rv: 10, rw: 1 }));
+    }
+    const root = node(-1); expand(root, me, last0, true);
+    const who = new Int8Array(g.W * g.W), easy = a.level === 'easy';
+    const maxSims = easy ? 90 : 60000, end = now() + (a.ms || (easy ? 1500 : 3000));
+    let sims = 0;
+    while (sims < maxSims && (sims % 16 || now() < end)) {
+      g.restore(root0);
+      let nd = root, c = me, last = last0, passes = a.passed ? 1 : 0; const path = [root], seq = [];
+      while (nd.ch && passes < 2) {
+        let best = null, bs = -1;
+        for (const k of nd.ch) {
+          const b = Math.sqrt(800 / (3 * k.v + 800));
+          const s = (k.v ? (1 - b) * k.w / k.v : (1 - b) * .5) + b * k.rw / k.rv + Math.random() * 1e-4;
+          if (s > bs) { bs = s; best = k; }
+        }
+        nd = best; path.push(nd); seq.push(nd.m);
+        if (nd.m >= 0) { g.place(nd.m, c); passes = 0; } else passes++;
+        last = nd.m; c = 3 - c;
+        if (!nd.ch) { if (nd.v >= 2 && passes < 2) expand(nd, c, last, false); break; }
+      }
+      /* Zweimal gepasst: Stellung trotzdem ausspielen, damit tote Steine nicht zählen */
+      g.playout(c, last, seq);
+      const bw = g.area() > a.komi;
+      who.fill(0);
+      let i = seq.length - 1;
+      const colAt = k => (k & 1) ? 3 - me : me;
+      for (let d = path.length - 1; d >= 0; d--) {
+        for (; i >= d; i--) if (seq[i] >= 0) who[seq[i]] = colAt(i);
+        const mover = colAt(d), won = (mover === 1) === bw, q = path[d];
+        if (q.ch) for (const k of q.ch) if (k.m >= 0 && who[k.m] === mover) { k.rv++; if (won) k.rw++; }
+        q.v++; if (!won) q.w++;              /* w = Siege dessen, der hierher gezogen hat */
+      }
+      sims++;
+    }
+    const sign = me === 1 ? 1 : -1;
+    const list = root.ch.filter(k => k.m >= 0).sort((x, y) => y.v - x.v || y.rw / y.rv - x.rw / x.rv);
+    const rate = list.length && list[0].v ? list[0].w / list[0].v : .5;
+    const filled = a.board.filter(Boolean).length / a.board.length;
+    if (!easy && sims > 300 && rate < .04 && filled > .3) return -2;
+    if (!list.length) return -1;
+    let pick = list[0];
+    if (filled > .3) {
+      /* Endspiel: Was passiert, wenn ich passe? Reine Zufallspartien, Gegner am Zug */
+      const runs = 300; let won = 0; own.fill(0);
+      for (let i = 0; i < runs; i++) { g.restore(root0); g.playout(3 - me, -1); if ((g.area(own) - a.komi) * sign > 0) won++; }
+      const open = list.filter(k => Math.abs(own[k.m] / runs) < .9);
+      if (!open.length || (a.passed && won > runs * .93)) return -1;
+      if (rate > .97 && !open.includes(pick)) pick = open.find(k => k.v > sims * .03) || pick;
+    }
+    if (easy && Math.random() < .3) { const t = list.filter(k => k.v).slice(0, 5); pick = t[Math.random() * t.length | 0] || pick; }
+    return g.pts.indexOf(pick.m);
+  }
+
+  /* ---------- Go Bang: Alphabeta über alle Fünferfenster ---------- */
+  function bangMove(a) {
+    const n = a.n, N = n * n, b = a.board.slice(), me = a.cur, easy = a.level === 'easy';
+    const wins = [], at = Array.from({ length: N }, () => []);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+      const ex = x + 4 * dx, ey = y + 4 * dy; if (ex >= n || ey >= n || ey < 0) continue;
+      const w = []; for (let k = 0; k < 5; k++) { const p = (y + k * dy) * n + x + k * dx; w.push(p); at[p].push(wins.length); }
+      wins.push(w);
+    }
+    const c1 = new Int8Array(wins.length), c2 = new Int8Array(wins.length), V = [0, 1, 10, 70, 600, 100000];
+    const val = i => c1[i] && c2[i] ? 0 : c1[i] ? V[c1[i]] : -V[c2[i]];
+    let score = 0; const f1 = new Set(), f2 = new Set();     /* Fenster mit 4 Steinen und Lücke */
+    function put(p, c, d) {
+      b[p] = d > 0 ? c : 0;
+      for (const i of at[p]) {
+        score -= val(i); (c === 1 ? c1 : c2)[i] += d; score += val(i);
+        if (c1[i] === 4 && !c2[i]) f1.add(i); else f1.delete(i);
+        if (c2[i] === 4 && !c1[i]) f2.add(i); else f2.delete(i);
+      }
+    }
+    a.board.forEach((c, p) => { if (c) { b[p] = 0; put(p, c, 1); } });
+    const gap = i => wins[i].find(p => !b[p]);
+    /* Wert eines Punkts: eigene Linien plus gegnerische, die er stört */
+    const A = [1, 12, 90, 900, 50000], B = [1, 9, 70, 700, 20000];
+    function worth(p, c) {
+      let s = 0; const m = c === 1 ? c1 : c2, o = c === 1 ? c2 : c1;
+      for (const i of at[p]) { if (!o[i]) s += A[m[i]]; if (!m[i]) s += B[o[i]]; }
+      return s;
+    }
+    function cands(c, k) {
+      const r = [];
+      for (let p = 0; p < N; p++) {
+        if (b[p]) continue;
+        const x = p % n, y = p / n | 0; let near = false;
+        for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) { const u = x + dx, v = y + dy; if (u >= 0 && v >= 0 && u < n && v < n && b[v * n + u]) { near = true; break; } }
+        if (near) r.push([worth(p, c), p]);
+      }
+      return r.sort((x, y) => y[0] - x[0]).slice(0, k);
+    }
+    if (!a.board.some(Boolean)) return N >> 1;
+    const end = now() + (a.ms || 2000); let stop = false, nodes = 0;
+    function search(c, d, al, be, ply) {
+      if ((++nodes & 255) === 0 && now() > end) stop = true;
+      if (stop) return 0;
+      const mine = c === 1 ? f1 : f2, his = c === 1 ? f2 : f1, sg = c === 1 ? 1 : -1;
+      if (mine.size) return 1e6 - ply;
+      let list;
+      if (his.size) {
+        const gs = new Set([...his].map(gap));
+        if (gs.size > 1) return -1e6 + ply + 1;
+        list = [[0, [...gs][0]]]; if (ply < 24) d++;
+      } else {
+        if (d <= 0) return sg * score + 40;
+        list = cands(c, 10);
+      }
+      if (!list.length) return 0;
+      let best = -Infinity;
+      for (const [, p] of list) {
+        put(p, c, 1); const s = -search(3 - c, d - 1, -be, -al, ply + 1); put(p, c, -1);
+        if (stop) return 0;
+        if (s > best) best = s; if (s > al) al = s; if (al >= be) break;
+      }
+      return best;
+    }
+    const mine = me === 1 ? f1 : f2, his = me === 1 ? f2 : f1;
+    if (mine.size) return gap([...mine][0]);
+    if (his.size && !(easy && Math.random() < .1)) return gap([...his][0]);
+    let list = cands(me, 14);
+    if (!list.length) return b.indexOf(0);
+    if (easy) { const t = list.slice(0, 4).filter(x => x[0] > list[0][0] * .35); return t[Math.random() * t.length * Math.random() | 0][1]; }
+    let best = list[0][1];
+    for (let d = 2; d <= 12 && !stop; d += 2) {
+      let al = -Infinity; const res = [];
+      for (const [, p] of list) {
+        put(p, me, 1); const s = -search(3 - me, d - 1, -Infinity, -al, 1); put(p, me, -1);
+        if (stop) break;
+        res.push([s, p]); if (s > al) { al = s; best = p; }
+      }
+      if (stop || al > 9e5 || al < -9e5) break;
+      list = res.sort((x, y) => y[0] - x[0]);
+    }
+    return best;
+  }
+  return { ownership, move: a => a.game === 'go' ? goMove(a) : bangMove(a) };
+}
+
+/* ============================================================
+   Spielregeln
+   ============================================================ */
+const GAMES = {
+  go: { title: 'Go', sizes: [9, 13, 19], def: 9, pre: 'go' },
+  bang: { title: 'Go Bang', sizes: [15, 19], def: 15 }
+};
+const KOMI = 7.5, CN = ['', 'Schwarz', 'Weiß'];
+const engine = Engine();
+let S, hist = [], undo = [];          /* hist: frühere Stellungen (Ko), undo: alte Zustände */
+
+function fresh(game, n, wins, black) {
+  return { game, n, board: Array(n * n).fill(0), cur: 1, phase: 'play', last: -1, caps: [0, 0, 0], passes: 0,
+    dead: [], ok: [false, false], win: 0, why: '', line: null, res: null, wins: wins || [0, 0], black: black || 0, moves: 0, note: '' };
+}
+function nbs(p, n) { const x = p % n, r = []; if (x) r.push(p - 1); if (x < n - 1) r.push(p + 1); if (p >= n) r.push(p - n); if (p < n * n - n) r.push(p + n); return r; }
+function chain(b, n, p) {
+  const c = b[p], st = [p], seen = new Set(st); let libs = 0; const ls = new Set();
+  while (st.length) for (const q of nbs(st.pop(), n)) { if (b[q] === c) { if (!seen.has(q)) { seen.add(q); st.push(q); } } else if (!b[q] && !ls.has(q)) { ls.add(q); libs++; } }
+  return { stones: [...seen], libs };
+}
+/* Go-Zug prüfen: {board,taken} oder {err} */
+function tryGo(b, n, p, c, past) {
+  if (b[p]) return { err: 'Da liegt schon ein Stein.' };
+  const r = b.slice(); r[p] = c; let taken = 0;
+  for (const q of nbs(p, n)) if (r[q] === 3 - c) { const g = chain(r, n, q); if (!g.libs) { g.stones.forEach(s => r[s] = 0); taken += g.stones.length; } }
+  if (!chain(r, n, p).libs) return { err: 'Selbstmord ist verboten: Der Stein hätte keine Freiheit.' };
+  if (past.includes(r.join(''))) return { err: 'Ko: Diese Stellung gab es schon. Spiel erst woanders.' };
+  return { board: r, taken };
+}
+function fiveAt(b, n, p) {
+  const c = b[p], x = p % n, y = p / n | 0;
+  for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+    const l = [p];
+    for (const s of [1, -1]) for (let k = 1; ; k++) { const u = x + dx * k * s, v = y + dy * k * s; if (u < 0 || v < 0 || u >= n || v >= n || b[v * n + u] !== c) break; l.push(v * n + u); }
+    if (l.length >= 5) return l;
+  }
+  return null;
+}
+function territory() {
+  const n = S.n, b = S.board.slice(), t = Array(n * n).fill(0), seen = new Set(), pts = [0, 0, 0];
+  S.dead.forEach(p => b[p] = 0);
+  for (let p = 0; p < b.length; p++) {
+    if (b[p]) { pts[b[p]]++; continue; }
+    if (seen.has(p)) continue;
+    const st = [p], reg = [p], edge = new Set(); seen.add(p);
+    while (st.length) for (const q of nbs(st.pop(), n)) { if (b[q]) edge.add(b[q]); else if (!seen.has(q)) { seen.add(q); st.push(q); reg.push(q); } }
+    if (edge.size === 1) { const c = [...edge][0]; reg.forEach(q => t[q] = c); pts[c] += reg.length; }
+  }
+  return { t, b: pts[1], w: pts[2] + KOMI };
+}
+function suggestDead() {
+  const o = engine.ownership(S.board, S.n, S.n > 13 ? 160 : 300), seen = new Set(), dead = [];
+  S.board.forEach((c, p) => {
+    if (!c || seen.has(p)) return;
+    const g = chain(S.board, S.n, p).stones; g.forEach(q => seen.add(q));
+    const avg = g.reduce((s, q) => s + o[q], 0) / g.length * (c === 1 ? 1 : -1);
+    if (avg < 0) dead.push(...g);
+  });
+  return dead;
+}
+function finish(c, why) { S.phase = 'end'; S.win = c; S.why = why; if (c) S.wins[c === 1 ? S.black : 1 - S.black]++; }
+const seatOf = c => c === 1 ? S.black : 1 - S.black;
+const colorOf = seat => seat === S.black ? 1 : 2;
+
+/* Eine Aktion ausführen. seat: 0/1, liefert Fehlertext oder '' */
+function act(seat, m) {
+  const c = mode === 'two' ? S.cur : colorOf(seat);
+  if (m.t === 'again') { S = fresh(S.game, S.n, S.wins, mode === 'two' ? 0 : S.moves ? 1 - S.black : S.black); hist = []; undo = []; return ''; }
+  if (m.t === 'resign') { if (S.phase === 'end') return ''; finish(3 - c, 'durch Aufgabe'); return ''; }
+  if (S.phase === 'play') {
+    if (c !== S.cur) return 'Du bist nicht dran.';
+    const old = JSON.stringify(S);
+    if (m.t === 'pass' && S.game === 'go') {
+      undo.push(old); S.passes++; S.moves++; S.last = -1; S.note = CN[c] + ' passt.'; S.cur = 3 - c;
+      if (S.passes > 1) { S.phase = 'score'; S.ok = [false, false]; S.dead = suggestDead(); }
+      return '';
+    }
+    if (m.t !== 'move' || !Number.isInteger(m.p) || m.p < 0 || m.p >= S.board.length) return '';
+    if (S.game === 'go') {
+      const r = tryGo(S.board, S.n, m.p, c, hist); if (r.err) return r.err;
+      undo.push(old); hist.push(S.board.join('')); S.board = r.board; S.caps[c] += r.taken;
+    } else {
+      if (S.board[m.p]) return 'Da liegt schon ein Stein.';
+      undo.push(old); S.board[m.p] = c;
+    }
+    S.last = m.p; S.passes = 0; S.moves++; S.note = ''; S.cur = 3 - c;
+    if (S.game === 'bang') {
+      const l = fiveAt(S.board, S.n, m.p);
+      if (l) { S.line = l; finish(c, 'mit fünf in einer Reihe'); }
+      else if (!S.board.includes(0)) finish(0, '');
+    }
+    return '';
+  }
+  if (S.phase === 'score') {
+    if (m.t === 'dead' && S.board[m.p]) {
+      const g = chain(S.board, S.n, m.p).stones, off = S.dead.includes(m.p);
+      S.dead = off ? S.dead.filter(p => !g.includes(p)) : S.dead.concat(g); S.ok = [false, false];
+    } else if (m.t === 'resume') { S.phase = 'play'; S.passes = 0; S.dead = []; S.note = 'Es wird weitergespielt.'; }
+    else if (m.t === 'ok') {
+      S.ok[seat] = true; if (mode !== 'online') S.ok = [true, true];
+      if (S.ok[0] && S.ok[1]) { const r = territory(); S.res = { b: r.b, w: r.w }; finish(r.b > r.w ? 1 : 2, `mit ${fmt(Math.abs(r.b - r.w))} Punkten Vorsprung`); }
+    }
+  }
+  return '';
+}
+const fmt = x => String(x).replace('.', ',');
+
+/* ============================================================
+   Ablauf
+   ============================================================ */
+const $ = id => document.getElementById(id);
+let game = /gobang|bang/.test(location.search) ? 'bang' : 'go', size = GAMES[game].def, mode = 'two';
+let me = 0, pend = -1, err = '', sure = false, think = 0;
+const vsCpu = () => mode === 'easy' || mode === 'hard';
+const ready = () => mode !== 'online' || connected;
+const myTurn = () => S.phase === 'play' && ready() && (mode === 'two' || colorOf(me) === S.cur);
+
+function doAct(m) {
+  err = ''; sure = false; pend = -1;
+  if (mode === 'online' && me === 1) { if (connected) conn.send(m); render(); return; }
+  err = act(me, m); if (m.t === 'again') think++;
+  sendState(); render(); cpu();
+}
+/* Bei Go kennt der Computer nur Züge, die auch die Ko-Regel erlaubt */
+function cpu() {
+  if (!vsCpu() || S.phase !== 'play' || colorOf(1) !== S.cur) return;
+  const a = { game: S.game, board: S.board, n: S.n, cur: S.cur, last: S.last, komi: KOMI, passed: S.passes > 0, level: mode };
+  if (S.game === 'go') a.legal = S.board.map((v, p) => p).filter(p => !S.board[p] && !tryGo(S.board, S.n, p, S.cur, hist).err);
+  const id = ++think, t0 = Date.now();
+  ask(a, p => setTimeout(() => {
+    if (id !== think) return;
+    act(1, p === -2 ? { t: 'resign' } : p === -1 ? { t: 'pass' } : { t: 'move', p }); render();
+  }, Math.max(0, 450 - (Date.now() - t0))));
+}
+let worker = null, waiting = new Map(), askId = 0;
+function ask(a, cb) {
+  const id = ++askId, local = () => setTimeout(() => cb(engine.move(a)), 30);
+  try {
+    if (worker === null) {
+      worker = new Worker(URL.createObjectURL(new Blob(['const E=(' + Engine + ')();onmessage=e=>postMessage({id:e.data.id,p:E.move(e.data.a)})'], { type: 'text/javascript' })));
+      worker.onmessage = e => { const w = waiting.get(e.data.id); waiting.delete(e.data.id); if (w) w.cb(e.data.p); };
+      worker.onerror = () => { worker = false; const l = [...waiting.values()]; waiting.clear(); l.forEach(w => w.local()); };
+    }
+    if (!worker) return local();
+    waiting.set(id, { cb, local }); worker.postMessage({ id, a });
+  } catch (e) { worker = false; local(); }
+}
+function takeBack() {
+  if (mode === 'online' || !undo.length) return;
+  think++; pend = -1; err = ''; sure = false;
+  const wins = S.phase === 'end' && S.win ? S.wins.map((w, i) => w - (i === seatOf(S.win) ? 1 : 0)) : S.wins;
+  do { S = JSON.parse(undo.pop()); } while (vsCpu() && colorOf(0) !== S.cur && undo.length);
+  S.wins = wins;
+  /* Ko-Verlauf passend kürzen: eine Stellung je gesetztem Stein */
+  if (S.game === 'go') hist = undo.map(u => JSON.parse(u)).map((u, i, l) => [u.board.join(''), (l[i + 1] || S).board.join('')]).filter(x => x[0] !== x[1]).map(x => x[0]);
+  render(); cpu();
+}
+function setup(o) {
+  const g = o.game || game; if (g !== game && !o.size) size = GAMES[g].def;
+  game = g; size = o.size || size; mode = o.mode || mode;
+  think++; cleanup(); me = 0; pend = -1; err = ''; sure = false; hist = []; undo = [];
+  S = fresh(game, size); showChoose(); render();
+}
+
+/* ---------- Online (PeerJS): Host rechnet das Spiel ---------- */
+const PRE = 'tv-go-', ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+let peer = null, conn = null, connected = false, room = '';
+const sendState = () => { if (mode === 'online' && me === 0 && connected) conn.send({ t: 'state', s: S, err: '' }); };
+function cleanup() {
+  const c = conn, p = peer; conn = peer = null; connected = false; room = '';
+  try { c && c.close(); } catch (e) {} try { p && p.destroy(); } catch (e) {}
+}
+function showChoose(t) { $('choose').classList.remove('hidden'); $('info').textContent = t || 'Spiel und Brett wählen, Raum erstellen und den Code weitergeben.'; }
+function showRoom(t) { $('choose').classList.add('hidden'); $('info').innerHTML = `<div class="code">${room}</div>${t}`; }
+const noNet = () => typeof Peer === 'undefined' && (showChoose('Der Online-Modus braucht eine Internetverbindung.'), true);
+
+function hostRoom() {
+  if (noNet()) return;
+  cleanup(); me = 0; S = fresh(game, size); hist = []; undo = [];
+  const code = Array.from({ length: 4 }, () => ABC[Math.random() * ABC.length | 0]).join('');
+  $('choose').classList.add('hidden'); $('info').textContent = 'Raum wird erstellt …'; render();
+  const p = peer = new Peer(PRE + code);
+  p.on('open', () => { if (p !== peer) return; room = code; showRoom('Warte auf Mitspieler …'); render(); });
+  p.on('connection', c => c.on('open', () => {
+    if (p !== peer) return;
+    if (connected && conn.open) { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); return; }
+    conn = c; connected = true; showRoom('Verbunden.'); sendState(); render();
+    c.on('data', m => {
+      if (c !== conn || !m || !['move', 'pass', 'resign', 'again', 'dead', 'ok', 'resume'].includes(m.t)) return;
+      if (m.t === 'again' && S.phase !== 'end') return;
+      const e = act(1, m);
+      if (e) c.send({ t: 'state', s: S, err: e }); else { err = ''; sure = false; sendState(); render(); }
+    });
+    c.on('close', () => { if (c !== conn) return; connected = false; showRoom('Mitspieler weg. Mit demselben Code geht es weiter.'); render(); });
+  }));
+  p.on('disconnected', () => { if (p === peer) try { p.reconnect(); } catch (e) {} });
+  p.on('error', e => {
+    if (p !== peer) return;
+    if (e.type === 'unavailable-id') return hostRoom();
+    if (connected || room) return;
+    cleanup(); showChoose('Verbindung fehlgeschlagen. Bitte noch einmal versuchen.'); render();
+  });
+}
+function joinRoom() {
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 4) return showChoose('Bitte den 4-stelligen Code eingeben.');
+  if (noNet()) return;
+  cleanup(); me = 1; $('choose').classList.add('hidden'); $('info').textContent = 'Verbinde …'; render();
+  const p = peer = new Peer();
+  const lost = t => { if (p !== peer) return; clearTimeout(timer); cleanup(); showChoose(t); render(); };
+  const timer = setTimeout(() => { if (!connected) lost('Keine Verbindung zum Raum. Bitte noch einmal versuchen.'); }, 20000);
+  p.on('open', () => {
+    if (p !== peer) return;
+    const c = conn = p.connect(PRE + code, { reliable: true });
+    c.on('data', m => {
+      if (p !== peer || !m) return;
+      if (m.t === 'full') return lost('In diesem Raum spielen schon zwei.');
+      if (m.t !== 'state') return;
+      if (!connected) { connected = true; clearTimeout(timer); room = code; showRoom('Verbunden.'); }
+      if (S.moves !== m.s.moves) { pend = -1; sure = false; }
+      S = m.s; game = S.game; size = S.n; err = m.err || ''; render();
+    });
+    c.on('close', () => lost('Verbindung getrennt. Mit demselben Code wieder beitreten.'));
+  });
+  p.on('error', e => lost(e.type === 'peer-unavailable' ? 'Raum nicht gefunden. Code prüfen.' : 'Verbindung fehlgeschlagen. Bitte noch einmal versuchen.'));
+}
+
+/* ============================================================
+   Anzeige
+   ============================================================ */
+const cv = $('board'), cx = cv.getContext('2d');
+let px = 0, cell = 0, off = 0;
+function rnd(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647 - .5; }
+function draw() {
+  const n = S.n, w = cv.clientWidth; if (!w) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1); px = w;
+  if (cv.width !== Math.round(w * dpr)) cv.width = cv.height = Math.round(w * dpr);
+  cx.setTransform(cv.width / w, 0, 0, cv.width / w, 0, 0);
+  cell = w / (n + .2); off = cell * .6;
+  const at = i => off + i * cell, r = cell * .46;
+  cx.fillStyle = '#c7995a'; cx.fillRect(0, 0, w, w);
+  /* Maserung und Linien leicht verwackelt, wie mit dem Stift gezogen */
+  const R = rnd(77); cx.lineCap = 'round';
+  cx.strokeStyle = 'rgba(105,66,22,.16)'; cx.lineWidth = 1.5;
+  for (let i = 0; i < 16; i++) { const y = (i + .5 + R()) * w / 16; cx.beginPath(); cx.moveTo(0, y); cx.bezierCurveTo(w * .3, y + R() * 22, w * .7, y + R() * 22, w, y + R() * 14); cx.stroke(); }
+  cx.strokeStyle = '#33230f';
+  for (let i = 0; i < n; i++) for (const v of [0, 1]) {
+    cx.lineWidth = i === 0 || i === n - 1 ? 2 : 1.1; const a = at(i), j = () => R() * Math.min(2, cell * .08), L = at(n - 1);
+    cx.beginPath();
+    if (v) { cx.moveTo(a + j(), at(0)); cx.quadraticCurveTo(a + j(), w / 2, a + j(), L); } else { cx.moveTo(at(0), a + j()); cx.quadraticCurveTo(w / 2, a + j(), L, a + j()); }
+    cx.stroke();
+  }
+  const h = n >= 13 ? 3 : 2, mid = n >> 1, star = n === 19 ? [h, mid, n - 1 - h] : [h, n - 1 - h];
+  cx.fillStyle = '#33230f';
+  const dot = (x, y) => { cx.beginPath(); cx.arc(at(x), at(y), Math.max(2, cell * .09), 0, 7); cx.fill(); };
+  star.forEach(x => star.forEach(y => dot(x, y))); dot(mid, mid);
+
+  const stone = (p, c, alpha) => {
+    const x = at(p % n), y = at(p / n | 0); cx.globalAlpha = alpha;
+    cx.fillStyle = 'rgba(40,22,4,.35)'; cx.beginPath(); cx.arc(x + r * .1, y + r * .14, r, 0, 7); cx.fill();
+    cx.fillStyle = c === 1 ? '#1b1d21' : '#f6f3ea'; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fill();
+    cx.strokeStyle = c === 1 ? '#000' : '#57503f'; cx.lineWidth = 1.2; cx.stroke();
+    cx.strokeStyle = c === 1 ? 'rgba(255,255,255,.38)' : 'rgba(120,108,84,.35)'; cx.lineWidth = Math.max(1, r * .11);
+    cx.beginPath(); cx.arc(x, y, r * .7, c === 1 ? 3.5 : .4, c === 1 ? 4.5 : 1.4); cx.stroke(); cx.globalAlpha = 1;
+  };
+  const dead = new Set(S.dead); S.board.forEach((c, p) => { if (c) stone(p, c, dead.has(p) ? .4 : 1); });
+  if (S.phase === 'score' || S.res) territory().t.forEach((c, p) => {
+    if (!c) return; const k = cell * .15, x = at(p % n), y = at(p / n | 0);
+    cx.fillStyle = c === 1 ? '#1b1d21' : '#f6f3ea'; cx.strokeStyle = c === 1 ? '#f6f3ea' : '#33230f'; cx.lineWidth = 1;
+    cx.fillRect(x - k, y - k, 2 * k, 2 * k); cx.strokeRect(x - k, y - k, 2 * k, 2 * k);
+  });
+  const ring = (p, c, f) => { cx.strokeStyle = c; cx.lineWidth = Math.max(2, r * .18); cx.beginPath(); cx.arc(at(p % n), at(p / n | 0), r * f, 0, 7); cx.stroke(); };
+  if (S.line) S.line.forEach(p => ring(p, '#2fb866', .62));
+  else if (S.last >= 0 && S.phase !== 'score') ring(S.last, '#e2483f', .45);
+  if (pend >= 0 && S.phase === 'play' && !S.board[pend]) { stone(pend, S.cur, .6); ring(pend, '#1f5fc4', 1.1); }
+  else if (key >= 0 && document.activeElement === cv) ring(key, '#1f5fc4', .95);
+}
+function names() { return mode === 'two' ? [CN[1], CN[2]] : me ? ['Gegner', 'Du'] : ['Du', mode === 'online' ? 'Gegner' : 'Computer']; }
+function statusText() {
+  if (err) return `<span class="err">${err}</span>`;
+  if (!ready()) return 'Noch kein Mitspieler';
+  const you = mode !== 'two', nm = names();
+  if (S.phase === 'end') {
+    if (!S.win) return 'Unentschieden: Das Brett ist voll.';
+    const who = you ? nm[seatOf(S.win)] : CN[S.win];
+    const res = S.res ? `<br><span class="small">Schwarz ${fmt(S.res.b)} : ${fmt(S.res.w)} Weiß</span>` : '';
+    return `<span><b>${who === 'Du' ? 'Du gewinnst' : who + ' gewinnt'}</b> ${S.why}.${res}</span>`;
+  }
+  if (S.phase === 'score') {
+    const t = territory(), w = mode === 'online' ? (S.ok[me] ? ' Warte auf Gegner.' : S.ok[1 - me] ? ' Gegner ist einverstanden.' : '') : '';
+    return `<span>Schwarz ${fmt(t.b)} : ${fmt(t.w)} Weiß<br><span class="small">Tote Steine antippen, sie zählen dann nicht.${w}</span></span>`;
+  }
+  const note = S.note ? S.note + ' ' : '';
+  if (!you) return note + CN[S.cur] + ' ist dran';
+  if (myTurn()) return note + `Du bist dran (${CN[S.cur]})`;
+  return note + (vsCpu() ? 'Computer denkt nach …' : `Gegner ist dran (${CN[S.cur]})`);
+}
+const btn = (k, v, on, dis) => `<button type="button" class="sec" data-${k}="${v[0]}" aria-pressed="${on}"${dis ? ' disabled' : ''}>${v[1]}</button>`;
+function render() {
+  const G = GAMES[game], lock = mode === 'online' && !!peer;
+  document.title = $('title').textContent = G.title;
+  $('o-game').innerHTML = Object.keys(GAMES).map(g => btn('game', [g, GAMES[g].title], g === game, lock)).join('');
+  $('o-size').innerHTML = G.sizes.map(s => btn('size', [s, `${s} × ${s}`], s === size, lock)).join('');
+  $('o-mode').innerHTML = [['two', 'Zu zweit'], ['easy', 'Computer: leicht'], ['hard', 'Computer: schwer'], ['online', 'Online']].map(m => btn('mode', m, m[0] === mode)).join('');
+  $('online').classList.toggle('hidden', mode !== 'online');
+  const nm = names();
+  $('players').innerHTML = [1, 2].map(c => { const s = seatOf(c);
+    return `<div class="chip ${S.phase === 'play' && ready() && S.cur === c ? 'turn' : ''}"><span class="stone ${c === 2 ? 'w' : ''}"></span><span>${nm[s]}<small>Siege: ${S.wins[s]}${S.game === 'go' ? ' · Gefangene: ' + S.caps[c] : ''}</small></span></div>`; }).join('');
+  $('status').innerHTML = statusText();
+  const b = (a, t, dis, cls) => `<button type="button" data-act="${a}" class="${cls || 'sec'}"${dis ? ' disabled' : ''}>${t}</button>`;
+  let h = '';
+  if (S.phase === 'play') {
+    h += b('place', 'Setzen', !myTurn() || pend < 0, ' ');
+    if (S.game === 'go') h += b('pass', 'Passen', !myTurn());
+    if (mode !== 'online') h += b('undo', 'Zurück', !undo.length);
+    h += b('resign', sure ? 'Wirklich aufgeben?' : 'Aufgeben', !ready() || !S.moves || (mode !== 'online' && !myTurn()), 'sec danger');
+  } else if (S.phase === 'score') h += b('ok', 'Wertung stimmt', !ready() || (mode === 'online' && S.ok[me]), ' ') + b('resume', 'Weiterspielen', !ready());
+  else h += b('again', 'Neue Runde', !ready(), ' ') + (mode !== 'online' ? b('undo', 'Zurück', !undo.length) : '');
+  $('acts').innerHTML = h;
+  $('rulestext').innerHTML = game === 'go'
+    ? `<ul><li>Schwarz beginnt. Abwechselnd wird ein Stein auf einen freien Schnittpunkt gesetzt.</li><li>Eine Steingruppe ohne freien Nachbarpunkt wird geschlagen und kommt vom Brett.</li><li>Selbstmord ist verboten. Eine frühere Stellung darf nicht wieder entstehen (Ko).</li><li>Passen beide nacheinander, wird gewertet: eigene Steine plus umschlossenes Gebiet. Weiß bekommt ${fmt(KOMI)} Punkte extra, weil Schwarz anfängt.</li><li>Tote Steine werden vorgeschlagen. Antippen ändert den Vorschlag.</li></ul>`
+    : '<ul><li>Schwarz beginnt. Abwechselnd wird ein Stein auf einen freien Schnittpunkt gesetzt.</li><li>Wer zuerst fünf oder mehr eigene Steine in einer Reihe hat, gewinnt: waagerecht, senkrecht oder diagonal.</li><li>Geschlagen wird nicht.</li></ul>';
+  if (mode !== 'two') $('rulestext').innerHTML += '<p class="small">In jeder neuen Runde werden die Farben getauscht.</p>';
+  draw();
+}
+
+/* ---------- Eingabe: Maus setzt direkt, Finger erst vormerken, dann bestätigen ---------- */
+let touch = false, key = -1;
+function hit(p) {
+  if (S.phase === 'score') { if (ready() && S.board[p]) doAct({ t: 'dead', p }); return; }
+  if (!myTurn()) return;
+  if (S.board[p]) { pend = -1; err = ''; return render(); }
+  if (touch && pend !== p) { pend = p; err = ''; sure = false; return render(); }
+  doAct({ t: 'move', p });
+}
+cv.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; key = -1; });
+cv.addEventListener('click', e => {
+  const r = cv.getBoundingClientRect(), f = px / r.width, bd = cv.clientLeft;
+  const x = Math.round(((e.clientX - r.left - bd) * f - off) / cell), y = Math.round(((e.clientY - r.top - bd) * f - off) / cell);
+  if (x >= 0 && y >= 0 && x < S.n && y < S.n) hit(y * S.n + x);
+});
+cv.addEventListener('keydown', e => {
+  const n = S.n, d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (key < 0 || key >= n * n) key = n * n >> 1;
+  if (d) { const x = Math.min(n - 1, Math.max(0, key % n + d[0])), y = Math.min(n - 1, Math.max(0, (key / n | 0) + d[1])); key = y * n + x; draw(); }
+  else if (e.key === 'Enter' || e.key === ' ') { touch = false; hit(key); } else return;
+  e.preventDefault();
+});
+cv.addEventListener('blur', () => draw());
+document.querySelector('main').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return; const d = t.dataset;
+  if (d.game) { if (d.game !== game) setup({ game: d.game }); }
+  else if (d.size) setup({ size: +d.size });
+  else if (d.mode) setup({ mode: d.mode });
+  else if (d.act === 'place') { if (pend >= 0) doAct({ t: 'move', p: pend }); }
+  else if (d.act === 'undo') takeBack();
+  else if (d.act === 'resign' && !sure) { sure = true; render(); }
+  else if (d.act) doAct({ t: d.act });
+});
+$('host').addEventListener('click', hostRoom);
+$('join').addEventListener('click', joinRoom);
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
+new ResizeObserver(draw).observe(cv);
+setup({});
+</script>
+</body>
+</html>
