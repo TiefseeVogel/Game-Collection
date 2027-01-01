@@ -37,7 +37,7 @@
 @media(max-width:560px){.card{width:54px;height:80px;font-size:20px}.card.big{width:70px;height:104px}}
 </style></head><body>
 <div class="page wide"><a class="backlink" href="index.html">← Startseite</a>
-<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-25</div>
+<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-27</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 /* Hell: rot/gelb/grün/blau – Dunkel: pink/türkis/orange/lila. Werte: 1-9, D=Zieh, R=Retour, S=Aussetzen, F=Flip, W=Farbwahl, X=Farbwahl+Zieh */
@@ -56,7 +56,7 @@ NM.c={D:'Zieh 2',R:'Retour',S:'Aussetzen',W:'Farbenwahl',X:'Farbenwahl Zieh 4'};
 NM.e={D:'Hit 2',R:'Retour',S:'Aussetzen',A:'Alle ablegen',W:'Farbenwahl',E:'Extreme Hit',Q:'Farbenwahl Hit 4'};
 const CAPX={e:{D:'HIT',Q:'HIT',E:'EXTREME',A:'ALLE'},s:{W:'= 2',N:'1–10'}};
 const MODES={classic:'Uno',flip:'Uno Flip',extreme:'Uno Extreme',dos:'DOS'};
-const MDESC={dos:'Für 2–4 Spieler: Zwei Karten liegen in der Mitte. Lege eine Karte mit gleicher Zahl oder zwei Karten in der Farbe der Stapelkarte, deren Summe passt. Oder lege einfach eine Karte mit gleicher Farbe darauf. Bei einer Summe ziehen alle anderen eine Karte. Es gibt zwei Ablagestapel: Die gelegte Karte bleibt oben liegen, wie bei Uno. 200 Punkte gewinnen.',classic:'Klassisches Uno mit 108 Karten: Farbwahl Zieh 4 mit Anfechtung, 500 Punkte gewinnen.',
+const MDESC={dos:'Für 2–4 Spieler: Zwei Karten liegen in der Mitte. Eine Wild DOS (2) darf immer gelegt werden. Lege eine Karte mit gleicher Zahl oder zwei Karten in der Farbe der Stapelkarte, deren Summe passt. Oder lege einfach eine Karte mit gleicher Farbe darauf. Bei einer Summe ziehen alle anderen eine Karte. Es gibt zwei Ablagestapel: Die gelegte Karte bleibt oben liegen, wie bei Uno. 200 Punkte gewinnen.',classic:'Klassisches Uno mit 108 Karten: Farbwahl Zieh 4 mit Anfechtung, 500 Punkte gewinnen.',
  flip:'Doppelseitiges Deck: Eine Flip-Karte wechselt zwischen heller und dunkler Seite (Regeln laut Mattel-Anleitung).',
  extreme:'Statt zu ziehen drückst du den Launcher: Er schießt zufällig 0 bis 6 Karten. Dazu Hit 2, Farbwahl Hit 4, Extreme Hit und Alle ablegen.'};
 const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Comet','Gustav','Lotte','Mops','Otto'];
@@ -101,6 +101,7 @@ function dmatch(cs,pile,col){let best=-1;
   for(const [pv,pc] of dopts(pile,col)){
     if(cs.length===1){for(const [v,c] of dopts(cs[0],col))if(v===pv)best=Math.max(best,c===pc?1:0);
       const free=f=>f.v==='W'&&!f.fx;
+      if(free(cs[0]))best=Math.max(best,0);
       if(!free(pile)&&!free(cs[0])&&cs[0].c===pile.c)best=Math.max(best,0)}
     else{for(const [v1,c1] of dopts(cs[0],col))for(const [v2,c2] of dopts(cs[1],col))if(v1+v2===pv&&c1===pc&&c2===pc)best=2}}
   return best}
@@ -150,7 +151,7 @@ function botDos(){const i=G.cur,p=G.pl[i];if(p.hand.length<=3)p.uno=true;
   if(G.ph!=='play')return;
   let best=null;const h=p.hand.length;
   for(let k=0;k<G.cr.length;k++){if(G.used.includes(k))continue;const pf=F(G.cr[k]);
-    for(let a=0;a<h;a++){let r=dbest([F(p.hand[a])],pf),b=r.b;if(b>=0&&(!best||b+.5>best.s))best={s:b+.5,cards:[a],pile:k,col:r.col};
+    for(let a=0;a<h;a++){let r=dbest([F(p.hand[a])],pf),b=r.b;const fw=F(p.hand[a]),sc=(fw.v==='W'&&!fw.fx&&b===0)?.1:b+.5;if(b>=0&&(!best||sc>best.s))best={s:sc,cards:[a],pile:k,col:r.col};
       for(let c=a+1;c<h;c++){r=dbest([F(p.hand[a]),F(p.hand[c])],pf);b=r.b;if(b>=0&&(!best||b+1>best.s))best={s:b+1,cards:[a,c],pile:k,col:r.col}}}}
   if(best){act(i,{t:'dmatch',cards:best.cards,pile:best.pile,col:best.col});return}
   if(G.used.length){act(i,{t:'dend'});return}
