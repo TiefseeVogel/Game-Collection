@@ -21,20 +21,26 @@
     }
   };
 
-  // Metered-TURN: Zugangsdaten werden beim Laden der Seite automatisch abgerufen
-  var METERED_DOMAIN = 'tiefseevogel.metered.ca';
+  // Metered-TURN: Zugangsdaten werden beim Laden der Seite automatisch abgerufen.
+  // Wichtig: Die API liegt auf <app-name>.metered.live (NICHT .metered.ca, das ist nur Dashboard/Doku).
+  var METERED_APP = 'tiefseevogel';
   var METERED_KEY = '75c6d8ca90b7244e434185d6da0d1e908bef';
+  var meteredStatus = 'Metered: wird geladen …';
   var ready = Promise.resolve();
   try {
-    ready = fetch('https://' + METERED_DOMAIN + '/api/v1/turn/credentials?apiKey=' + METERED_KEY)
-      .then(function (r) { return r.json(); })
+    ready = fetch('https://' + METERED_APP + '.metered.live/api/v1/turn/credentials?apiKey=' + METERED_KEY)
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
       .then(function (list) {
         if (Array.isArray(list) && list.length) {
           CFG.config.iceServers = [{ urls: 'stun:stun.l.google.com:19302' }].concat(list, EIGENE_TURN_SERVER);
-        }
+          meteredStatus = 'Metered: ' + list.length + ' Server geladen.';
+        } else meteredStatus = 'Metered: Antwort ohne Server.';
       })
-      .catch(function () { /* Fallback: die oben eingetragenen Server bleiben aktiv */ });
-  } catch (e) {}
+      .catch(function (e) { meteredStatus = 'Metered-Abruf fehlgeschlagen (' + (e && e.message || e) + ').'; });
+  } catch (e) { meteredStatus = 'Metered-Abruf nicht möglich.'; }
 
   var Base = window.Peer;
   class PeerMitRelay extends Base {
@@ -53,7 +59,7 @@
         var n = { host: 0, srflx: 0, relay: 0 }, pc, fin = false, t;
         function done() {
           if (fin) return; fin = true; clearTimeout(t); try { pc.close(); } catch (e) {}
-          var s = CFG.config.iceServers.length + ' Server konfiguriert. ';
+          var s = CFG.config.iceServers.length + ' Server konfiguriert. ' + meteredStatus + ' ';
           if (n.relay) resolve('✓ Relay erreichbar (' + s + 'Relay-Kandidaten: ' + n.relay + ')');
           else if (n.srflx) resolve('⚠ Nur STUN erreichbar, kein Relay. Zugangsdaten ungültig oder Relay blockiert. ' + s);
           else resolve('✗ Keine Server erreichbar (Netzwerk/Firewall blockiert WebRTC). ' + s);
