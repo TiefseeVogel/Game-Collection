@@ -50,7 +50,8 @@ tr.cur{background:color-mix(in srgb,var(--accent) 25%,transparent);font-weight:7
 .opt input{margin-top:4px;flex:none;width:18px;height:18px}
 .opt small{color:var(--muted)}
 .nt{text-align:center;color:var(--muted);font-size:14px;margin:8px 0}
-</style></head><body><div class="page"><a class="backlink" href="index.html">← Startseite</a><div id="app"></div></div>
+#ver{position:fixed;right:6px;bottom:4px;font-size:11px;color:var(--muted);opacity:.7;pointer-events:none;z-index:50}
+</style></head><body><div class="page"><a class="backlink" href="index.html">← Startseite</a><div id="app"></div></div><div id="ver">2027-01-01-16-50</div>
 <script>
 const NM={R:'Rot',G:'Grün',B:'Blau',Y:'Gelb'},SC={R:'#d8372f',G:'#2e9e57',B:'#2468c4',Y:'#f2b705',W:'#6b3fa0',N:'#6b7785'},$=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 /* Kartendesign: Farbverlauf [oben, Glanz, dunkel, unten] je Farbe */
@@ -215,7 +216,7 @@ function dBid(p,b){if(G.ph!='bid'||G.turn!=p||!Number.isInteger(b)||b<0||b>G.r)r
 if(G.bids.filter(x=>x!=null).length==G.N-1&&b==G.r-G.bids.reduce((q,x)=>q+(x||0),0))return;
 G.bids[G.turn]=b;if(G.bids.every(x=>x!=null)){G.ph='play';G.turn=G.lead;G.trick=[]}else G.turn=(G.turn+1)%G.N;render()}
 /* Zu bedienende Farbe: Narr, Fee, Bombe überspringen; Zauberer/Drache = keine Pflicht */
-function led(){for(const t of G.trick){if('NFO'.includes(t.k))continue;if('WD'.includes(t.k))return null;return t.col}return null}
+function led(){for(const t of G.trick){if('NFOWD'.includes(t.k))continue;return t.col}return null}
 function ok(p,c){const l=led();return !l||!'RGBY'.includes(c.s)||c.s==l||!G.hands[p].some(x=>x.s==l)}
 function mkE(p,c,x){
 if(c.s=='W')return{p,c,k:'W'};
@@ -306,7 +307,7 @@ const colBtns=f=>'RGBY'.split('').map(s=>`<button class="suit s${s}" style="back
 function draw0(){const a=$('app'),E=err?`<p class=err>${esc(err)}</p>`:'';
 if(!role){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box><p>Jeder spielt auf seinem eigenen Gerät (3–6 Spieler).</p><input id=nm placeholder="Dein Name" value="${esc(nmv)}"><button onclick="create()">Neues Spiel erstellen</button><hr><input id=cd placeholder="Spiel-Code" maxlength=4 value="${esc(cdv)}" style="text-transform:uppercase"><button onclick="join()">Beitreten</button>${E}</div>
 <div class=box><button class=sec onclick="diag()">Netzwerk testen</button><p class=small>${esc(dgTxt)}</p></div>
-<div class=box style="text-align:left;font-size:14px"><b>Kurzregeln (Jubiläumsedition):</b> 60 Karten, 3: 20 / 4: 15 / 5: 12 / 6: 10 Runden. Stiche ansagen. Farbe bedienen, Zauberer (Z) gewinnt immer, Narr (N) nie. Richtig: 20 + 10 pro Stich, sonst −10 pro Abweichung. Der Host kann in der Lobby die Sonderkarten (Gestaltenwandler, Drache, Fee, Bombe, Werwolf, Jongleur, Wolke) und die Variante „Plus/Minus Eins“ zuschalten.<br><br><b>Technik:</b> Die Geräte verbinden sich direkt miteinander. Der Ersteller ist Host – schließt er die Seite, pausiert das Spiel und läuft beim erneuten Öffnen weiter.</div>`;return}
+<div class=box style="text-align:left;font-size:14px"><b>Kurzregeln (Jubiläumsedition):</b> 60 Karten, 3: 20 / 4: 15 / 5: 12 / 6: 10 Runden. Stiche ansagen. Farbe bedienen, Zauberer (Z) gewinnt immer, Narr (N) nie. Spielt jemand zuerst einen Zauberer oder Narren, bestimmt die nächste gespielte Farbkarte die Farbe des Stichs. Richtig: 20 + 10 pro Stich, sonst −10 pro Abweichung. Der Host kann in der Lobby die Sonderkarten (Gestaltenwandler, Drache, Fee, Bombe, Werwolf, Jongleur, Wolke) und die Variante „Plus/Minus Eins“ zuschalten.<br><br><b>Technik:</b> Die Geräte verbinden sich direkt miteinander. Der Ersteller ist Host – schließt er die Seite, pausiert das Spiel und läuft beim erneuten Öffnen weiter.</div>`;return}
 if(!G&&((role=='c'&&seat<0)||(role=='h'&&!(peer&&peer.open)))){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box>Verbinde…<br><button class="sec" onclick="leave()">Abbrechen</button></div>`+E;return}
 if(!G){const lst=[0,1,2,3,4,5].filter(i=>PL[i]!==undefined);
 const opts=OD.map(([k,t,d])=>`<label class=opt><input type=checkbox ${OPT[k]?'checked':''} ${seat==0?'':'disabled'} onchange="setOpt('${k}')"><span><b>${t}</b><br><small>${d}</small></span></label>`).join('');
