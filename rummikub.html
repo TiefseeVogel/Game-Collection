@@ -44,6 +44,32 @@ function order(s){
   return s.map((_,k)=>a.find(i=>num(i)===st+k)??j.pop());
 }
 
+/* Bot: legt eigene Sätze und legt an, baut das Brett aber nicht um */
+function botTable(p){
+  let rest=[...p.hand];const neu=[];
+  for(;;){
+    const a=rest.filter(t=>!joker(t)),c=[],j=rest.find(joker);
+    for(let n=1;n<=13;n++){const g=[];a.forEach(t=>{if(num(t)===n&&!g.some(x=>col(x)===col(t)))g.push(t)});c.push(g)}
+    for(let f=0;f<4;f++){let r=[];for(let n=1;n<=14;n++){const t=a.find(x=>col(x)===f&&num(x)===n);if(t!==undefined)r.push(t);else{c.push(r);r=[]}}}
+    if(j!==undefined)a.forEach((x,i)=>a.slice(i+1).forEach(y=>c.push([x,y,j])));
+    const best=c.filter(value).sort((x,y)=>value(y)-value(x))[0];
+    if(!best)break;
+    neu.push(best);rest=rest.filter(t=>!best.includes(t));
+  }
+  if(!p.open&&neu.reduce((q,x)=>q+value(x),0)<30)return null;
+  const table=[...G.table.map(x=>[...x]),...neu];
+  if(p.open)for(let more=true;more;){
+    more=false;
+    for(const t of [...rest]){const set=table.find(x=>value([...x,t]));if(set){set.push(t);rest=rest.filter(x=>x!==t);more=true}}
+  }
+  return rest.length<p.hand.length?table:null;
+}
+function autoTurn(){
+  const p=P();
+  if(p.bot){const table=botTable(p);if(table){const e=act(G.cur,{t:'done',table});if(!e)return}}
+  act(G.cur,{t:'draw'});
+}
+
 /* Host */
 const P=()=>G.pl[G.cur];
 function start(){
@@ -74,6 +100,12 @@ function check(table){
   }
 }
 function act(i,m){
+  if(m.t==='bot'||m.t==='unbot'){
+    if(i!==0||G.ph==='play')return;
+    if(m.t==='bot'&&G.pl.length<4){let k=1;while(G.pl.some(p=>p.name==='Bot '+k))k++;G.pl.push({...person('Bot '+k,null),bot:true})}
+    if(m.t==='unbot'){const k=G.pl.map(p=>!!p.bot).lastIndexOf(true);if(k>0)G.pl.splice(k,1)}
+    return;
+  }
   if(m.t==='start'){if(i===0&&G.ph!=='play'&&G.pl.length>1)start();return}
   if(G.ph!=='play'||i!==G.cur)return;
   const p=P();
@@ -93,11 +125,11 @@ function act(i,m){
 function bcast(to,e){
   G.pl.forEach((p,i)=>{
     const v={ph:G.ph,me:i,code,seq:G.seq,cur:G.cur,table:G.table,pool:G.pool.length,msg:G.msg,hand:p.hand,
-      pl:G.pl.map(q=>({name:q.name,n:q.hand.length,score:q.score,gone:q.gone})),err:i===to?e:''};
+      pl:G.pl.map(q=>({bot:q.bot,name:q.name,n:q.hand.length,score:q.score,gone:q.gone})),err:i===to?e:''};
     if(!i)recv(v);else if(p.conn&&p.conn.open)p.conn.send(v);
   });
   const c=P();
-  if(G.ph==='play'&&c&&c.gone&&G.pl.some(q=>!q.gone)){const s=G.seq;setTimeout(()=>{if(G.seq===s&&c.gone){act(G.cur,{t:'draw'});bcast()}},1500)}
+  if(G.ph==='play'&&c&&(c.gone||c.bot)&&G.pl.some(q=>!q.gone)){const s=G.seq;setTimeout(()=>{if(G.seq===s&&(c.gone||c.bot)){autoTurn();bcast()}},1500)}
 }
 const person=(name,c)=>({name,conn:c,hand:[],score:0,open:false,gone:false});
 function onConn(c){
@@ -169,7 +201,7 @@ function render(){
     A.innerHTML=`<div class="box"><label for="name">Dein Name</label><input id="name" maxlength="14" value="${esc(n)}"><p><button class="block" onclick="create()">Raum erstellen</button></p><label for="code">Raumcode</label><div class="row"><input id="code" maxlength="4" autocapitalize="characters"><button class="sec" onclick="join()">Beitreten</button></div>${E}</div>`;return}
   const players=`<div class="pl">${V.pl.map((p,i)=>`<div class="chip ${i===V.me?'me':''} ${V.ph==='play'&&i===V.cur?'turn':''} ${p.gone?'off':''}">${esc(p.name)}: ${V.ph==='play'?p.n+' Steine':p.score+' Pkt.'}</div>`).join('')}</div>`;
   const startBtn=V.me===0?`<button class="block" onclick="send({t:'start'})" ${V.pl.length<2?'disabled':''}>${V.ph==='end'?'Neue Runde':'Spiel starten'}</button>`:'<p class="small">Warte auf den Host …</p>';
-  if(V.ph!=='play'){A.innerHTML=(V.ph==='lobby'?`<div class="code">${V.code}</div><p class="small">2 bis 4 Spieler</p>`:`<h2>${esc(V.msg)}</h2>`)+players+`<p>${startBtn}</p>`+E;return}
+  if(V.ph!=='play'){A.innerHTML=(V.ph==='lobby'?`<div class="code">${V.code}</div><p class="small">2 bis 4 Spieler</p>`:`<h2>${esc(V.msg)}</h2>`)+players+`${V.me===0?`<div class="row" style="margin-top:12px"><button class="sec" onclick="send({t:'bot'})" ${V.pl.length>3?'disabled':''}>Bot hinzufügen</button>${V.pl.some(p=>p.bot)?`<button class="sec" onclick="send({t:'unbot'})">Bot entfernen</button>`:''}</div>`:''}<p>${startBtn}</p>`+E;return}
   const m=mine(),s=m&&sel.size;
   A.innerHTML=players+`<p class="small">${esc(V.msg)} ${m?'<b>Du bist dran.</b>':''} Vorrat: ${V.pool}</p>
   <div class="felt">${draft.map((set,k)=>`<div class="set ${value(set)?'':'bad'}">${set.map(tile).join('')}${s?`<button class="plus" aria-label="Hier anlegen" onclick="move(${k})">+</button>`:''}</div>`).join('')}${s?'<button class="plus" onclick="move(-1)">Neuer Satz</button>':''}</div>
