@@ -37,7 +37,7 @@
 @media(max-width:560px){.card{width:54px;height:80px;font-size:20px}.card.big{width:70px;height:104px}}
 </style></head><body>
 <div class="page wide"><a class="backlink" href="index.html">← Startseite</a>
-<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-05</div>
+<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-12</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 /* Hell: rot/gelb/grün/blau – Dunkel: pink/türkis/orange/lila. Werte: 1-9, D=Zieh, R=Retour, S=Aussetzen, F=Flip, W=Farbwahl, X=Farbwahl+Zieh */
@@ -56,7 +56,7 @@ NM.c={D:'Zieh 2',R:'Retour',S:'Aussetzen',W:'Farbenwahl',X:'Farbenwahl Zieh 4'};
 NM.e={D:'Hit 2',R:'Retour',S:'Aussetzen',A:'Alle ablegen',W:'Farbenwahl',E:'Extreme Hit',Q:'Farbenwahl Hit 4'};
 const CAPX={e:{D:'HIT',Q:'HIT',E:'EXTREME',A:'ALLE'},s:{W:'= 2',N:'1–10'}};
 const MODES={classic:'Uno',flip:'Uno Flip',extreme:'Uno Extreme',dos:'DOS'};
-const MDESC={dos:'Für 2–4 Spieler: Zwei Karten liegen in der Mitte. Lege eine Karte mit gleicher Zahl oder zwei Karten, deren Summe passt. Oder lege einfach eine Karte mit gleicher Farbe darauf. Passen Zahl und Farbe bei einem Doppelzug, ziehen alle anderen eine Karte. Es liegen immer genau zwei Mittelkarten. 200 Punkte gewinnen.',classic:'Klassisches Uno mit 108 Karten: Farbwahl Zieh 4 mit Anfechtung, 500 Punkte gewinnen.',
+const MDESC={dos:'Für 2–4 Spieler: Zwei Karten liegen in der Mitte. Lege eine Karte mit gleicher Zahl oder zwei Karten, deren Summe passt. Oder lege einfach eine Karte mit gleicher Farbe darauf. Passen Zahl und Farbe bei einem Doppelzug, ziehen alle anderen eine Karte. Es gibt zwei Ablagestapel: Die gelegte Karte bleibt oben liegen, wie bei Uno. 200 Punkte gewinnen.',classic:'Klassisches Uno mit 108 Karten: Farbwahl Zieh 4 mit Anfechtung, 500 Punkte gewinnen.',
  flip:'Doppelseitiges Deck: Eine Flip-Karte wechselt zwischen heller und dunkler Seite (Regeln laut Mattel-Anleitung).',
  extreme:'Statt zu ziehen drückst du den Launcher: Er schießt zufällig 0 bis 6 Karten. Dazu Hit 2, Farbwahl Hit 4, Extreme Hit und Alle ablegen.'};
 const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Comet','Gustav','Lotte','Mops','Otto'];
@@ -108,8 +108,6 @@ function dosWin(i){const p=G.pl[i];
   p.score+=pts;G.ph='end';G.win=i;G.over=p.score>=200;G.vuln=-1;
   lg(p.name+' gewinnt die Runde (+'+pts+' Punkte)'+(G.over?' und das Spiel!':''))}
 function dosFinish(i){const p=G.pl[i];
-  const gone=G.cr.filter((c,k)=>G.used.includes(k));G.cr=G.cr.filter((c,k)=>!G.used.includes(k));G.disc.unshift(...gone);
-  while(G.cr.length<2){const c=pull();if(!c)break;G.cr.push(c)}
   if(G.b2>0){G.pl.forEach((q,j)=>{if(j!==i)drw(j,G.b2)});lg('Alle anderen ziehen '+G.b2+' Karte'+(G.b2===1?'':'n'))}
   dosNext(i)}
 function dosAct(i,m){
@@ -126,9 +124,11 @@ function dosAct(i,m){
     if(!Number.isInteger(k)||k<0||k>=G.cr.length||G.used.includes(k))return;
     const cards=ids.map(x=>F(p.hand[x])),bo=dmatch(cards,F(G.cr[k]));if(bo<0)return;
     G.vuln=-1;
-    ids.slice().sort((a,b)=>b-a).forEach(x=>G.disc.push(p.hand.splice(x,1)[0]));
+    const ws=ids.map(x=>p.hand[x]),old=G.cr[k];
+    ids.slice().sort((a,b)=>b-a).forEach(x=>p.hand.splice(x,1));
+    G.disc.push(old);ws.slice(0,-1).forEach(w=>G.disc.push(w));G.cr[k]=ws[ws.length-1];
     G.used.push(k);if(bo===1)G.b1++;if(bo===2)G.b2++;
-    lg(p.name+' legt '+cards.map(c=>desc(c,'s')).join(' + ')+' auf '+desc(F(G.cr[k]),'s')+(bo===2?' – doppelte Farbe! Alle anderen ziehen':''));
+    lg(p.name+' legt '+cards.map(c=>desc(c,'s')).join(' + ')+' auf '+desc(F(old),'s')+(bo===2?' – doppelte Farbe! Alle anderen ziehen':''));
     if(!p.hand.length)dosWin(i);return}
   if(m.t==='ddraw'){if(G.used.length||G.drew)return;G.vuln=-1;const c=pull();if(!c){dosNext(i);return}
     p.hand.push(c);p.uno=false;G.drew=true;lg(p.name+' zieht eine Karte');return}
@@ -346,7 +346,6 @@ function render(){
   const picker=(pickIdx!==null||(ph==='pick'&&myTurn))?`<div class="box pick row">Farbe wählen: ${[...SD[v.side]].map(c=>`<button style="background:${CL[c]}" aria-label="${CN[c]}" onclick="${pickIdx!==null?`pickColor('${c}')`:`send({t:'color',c:'${c}'})`}"></button>`).join('')}</div>`:'';
   const tgt=ph==='target'&&myTurn?`<div class="box row">Ziel: ${v.pl.map((p,i)=>i===v.me?'':`<button onclick="send({t:'target',p:${i}})">${esc(p.name)}</button>`).join('')}</div>`:'';
   const dosTable=`<div class="table"><div class="card back" ${ph==='play'&&myTurn&&!v.used.length&&!v.drew?`tabindex="0" role="button" onclick="send({t:'ddraw'})" title="Karte ziehen"`:''}>${v.deck}</div>
-  ${v.top?`<div style="text-align:center">${cardHtml(v.top,'s','')}<div class="log">zuletzt gelegt</div></div>`:''}
   <div class="hand" style="flex:1;justify-content:center">${(v.cr||[]).map((f,k)=>cardHtml(f,'s','big '+(v.used.includes(k)?'no':(ph==='play'&&myTurn&&sel.length?'ok':'')),`tabindex="0" role="button" onclick="dosPile(${k})"`)).join('')}</div></div>`;
   const tableHtml=v.mode==='dos'?dosTable:`  <div class="table ${dk?'dk':''}"><div class="card back ${dk?'dk':''}" ${ph==='play'&&myTurn&&v.drawn===null?`tabindex="0" role="button" onclick="send({t:'draw'})" title="${v.mode==='extreme'?'Launcher drücken':'Karte ziehen'}"`:''}>${v.mode==='extreme'?'🚀':v.deck}</div>
   ${v.top?cardHtml(v.top,v.side,'big'):''}<div><span class="dot" style="background:${v.col==='k'?'#888':CL[v.col]}"></span> ${CN[v.col]}</div></div>`;
