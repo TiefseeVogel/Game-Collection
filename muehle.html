@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mühle</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="netconfig.js"></script>
+<link rel="stylesheet" href="style.css">
+<style>
+  .page { --page-w: 620px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .opts button { flex: 1 1 0; padding: 8px 10px; }
+  .online { text-align: center; margin: 12px 0; }
+  .online .row { justify-content: center; }
+  .online .row + .row { margin-top: 10px; }
+  .online .row button { padding: 8px 14px; }
+  #code { width: 6rem; text-align: center; text-transform: uppercase; }
+  #name { width: 13rem; text-align: center; }
+  .players { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 6px; }
+  .players .chip { position: relative; gap: 10px; padding: 8px 14px; min-width: 0; }
+  .players .who { min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+  .players small { display: block; color: var(--muted); font-size: .9rem; line-height: 1.25; }
+  .players .emo { position: absolute; right: 4px; top: -18px; font-size: 2.1rem; line-height: 1; animation: pop .3s ease-out; }
+  .stone { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--ink); background: #f4f1e8; }
+  .stone.s { background: #17191c; }
+  .status { min-height: 3.2em; padding-bottom: 6px; display: grid; place-content: center; text-align: center; font-size: 1.2rem; line-height: 1.35; }
+  #board { display: block; width: 100%; aspect-ratio: 1; border: 2px solid var(--ink); border-radius: var(--r); background: #c7995a; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  #board .slide { animation: slide .28s ease-out; }
+  #board .drop { animation: drop .2s ease-out; }
+  #board .gone { animation: gone .45s ease-in forwards; }
+  @keyframes slide { from { transform: translate(var(--dx), var(--dy)); } }
+  @keyframes drop { from { opacity: 0; } }
+  @keyframes gone { to { opacity: 0; } }
+  @keyframes pop { from { transform: scale(.2); } }
+  .emos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 12px; }
+  .emos button:not(.cell) { min-width: 44px; min-height: 44px; padding: 4px 6px; font-size: 1.4rem; line-height: 1; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .acts button { flex: 1 1 auto; padding: 10px 14px; }
+  details { margin-top: 20px; }
+  summary { cursor: pointer; font-family: var(--title); font-size: 1.6rem; text-transform: uppercase; }
+  details ul { margin: 8px 0; padding-left: 1.2em; }
+  #ver { position: fixed; right: 8px; bottom: 6px; z-index: 40; font-size: .7rem; color: var(--muted); pointer-events: none; }
+</style>
+</head>
+<body>
+<main class="page">
+  <a class="backlink" href="index.html">← Startseite</a>
+  <h1>Mühle</h1>
+
+  <div class="opts" id="o-mode" role="group" aria-label="Spielmodus"></div>
+  <div class="opts" id="o-level" role="group" aria-label="Stärke des Bots"></div>
+
+  <div class="online hidden" id="online">
+    <div id="choose">
+      <div class="row"><input id="name" type="text" maxlength="14" placeholder="Dein Name" autocomplete="off" aria-label="Dein Name"></div>
+      <div class="row">
+        <button type="button" id="host">Raum erstellen</button>
+        <span>oder</span>
+        <input id="code" type="text" maxlength="4" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Raumcode">
+        <button type="button" class="sec" id="join">Beitreten</button>
+      </div>
+    </div>
+    <div id="info" aria-live="polite"></div>
+    <div class="row hidden" id="botrow" role="group" aria-label="Bot hinzufügen"></div>
+  </div>
+
+  <div class="players" id="players"></div>
+  <div class="status" id="status" aria-live="polite"></div>
+  <svg id="board" viewBox="0 0 700 700" tabindex="0" role="application" aria-label="Spielbrett. Pfeiltasten bewegen, Eingabetaste wählt."></svg>
+  <div class="emos hidden" id="emos" role="group" aria-label="Mit Smiley reagieren"></div>
+  <div class="acts" id="acts"></div>
+
+  <details><summary>Regeln</summary>
+    <ul>
+      <li>Weiß beginnt. Zuerst setzen beide abwechselnd ihre 9 Steine auf freie Punkte.</li>
+      <li>Danach wird gezogen: immer ein Stein entlang einer Linie auf den nächsten freien Punkt.</li>
+      <li>Drei eigene Steine auf einer Linie sind eine Mühle. Wer eine schließt, nimmt dem Gegner einen Stein weg. Auch bei zwei Mühlen auf einmal ist es nur ein Stein.</li>
+      <li>Steine in einer Mühle sind geschützt, außer der Gegner hat nur noch Steine in Mühlen.</li>
+      <li>Wer nur noch 3 Steine hat, darf auf jeden freien Punkt springen.</li>
+      <li>Verloren hat, wer weniger als 3 Steine hat oder nicht mehr ziehen kann.</li>
+      <li>Unentschieden: dreimal dieselbe Stellung oder 50 Züge ohne Mühle.</li>
+    </ul>
+    <p class="small">Gegen Bots und online werden in jeder neuen Runde die Farben getauscht.</p>
+  </details>
+</main>
+<div id="ver">2027-01-01-17-28</div>
+
+<script>
+'use strict';
+/* ============================================================
+   Bot. Läuft als Worker, damit die Seite nicht hängt.
+   Punkte: 3 Ringe (außen, Mitte, innen) zu je 8, im Uhrzeigersinn ab links oben.
+   ============================================================ */
+function Engine() {
+  const ADJ = Array.from({ length: 24 }, () => []), MILLS = [];
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 8; i++) {
+    const p = r * 8 + i, q = r * 8 + (i + 1) % 8; ADJ[p].push(q); ADJ[q].push(p);
+    if (i % 2 === 0) MILLS.push([p, q, r * 8 + (i + 2) % 8]);
+    else if (r < 2) { ADJ[p].push(p + 8); ADJ[p + 8].push(p); }
+  }
+  for (let i = 1; i < 8; i += 2) MILLS.push([i, i + 8, i + 16]);
+
+  const FULL = (1 << 24) - 1, M = MILLS.map(m => m.reduce((s, p) => s | 1 << p, 0));
+  const AT = ADJ.map((_, p) => M.filter(m => m >> p & 1)), NB = ADJ.map(l => l.reduce((s, p) => s | 1 << p, 0));
+  const pop = x => { x -= x >> 1 & 0x55555555; x = (x & 0x33333333) + (x >> 2 & 0x33333333); return (x + (x >> 4) & 0x0f0f0f0f) * 0x01010101 >> 24; };
+  const inMill = (b, p) => { for (const m of AT[p]) if ((b & m) === m) return true; return false; };
+  function removable(b) {
+    let free = 0; for (let p = 0; p < 24; p++) if (b >> p & 1 && !inMill(b, p)) free |= 1 << p;
+    return free || b;
+  }
+  /* Zug als Zahl: nach | von+1 << 5 | geschlagen+1 << 10 */
+  function gen(me, op, hm) {
+    const emp = FULL & ~(me | op), out = [], mills = []; let rem = -1;
+    const add = (b, from, to) => {
+      const c = to | from + 1 << 5;
+      if (!inMill(b | 1 << to, to)) { out.push(c); return; }
+      if (rem < 0) rem = removable(op);
+      for (let p = 0; p < 24; p++) if (rem >> p & 1) mills.push(c | p + 1 << 10);
+    };
+    if (hm) { for (let t = 0; t < 24; t++) if (emp >> t & 1) add(me, -1, t); }
+    else {
+      const fly = pop(me) === 3;
+      for (let f = 0; f < 24; f++) if (me >> f & 1) { const to = fly ? emp : emp & NB[f]; for (let t = 0; t < 24; t++) if (to >> t & 1) add(me & ~(1 << f), f, t); }
+    }
+    return mills.concat(out);
+  }
+  function side(b, o, h) {
+    let s = (pop(b) + h) * 100, near = 0; const emp = FULL & ~(b | o), fly = !h && pop(b) === 3;
+    for (const m of M) {
+      const c = pop(b & m);
+      if (c === 3) s += 16;
+      else if (c === 2 && !(o & m)) {
+        s += 14;
+        /* Mühle kann im nächsten Zug zugehen */
+        const g = 31 - Math.clz32(m & ~b); if (h || fly || NB[g] & b & ~m) s += 22;
+      }
+    }
+    for (let p = 0; p < 24; p++) if (b >> p & 1) near += pop(NB[p] & emp);
+    return s + near * (h ? 3 : 5);
+  }
+  const WIN = 1e6; let tt = new Map(), end = 0, stop = false, nodes = 0;
+  function search(me, op, hm, ho, d, al, be, ply) {
+    if ((++nodes & 511) === 0 && Date.now() > end) stop = true;
+    if (stop) return 0;
+    if (pop(me) + hm < 3) return ply - WIN;
+    if (d <= 0) return gen(me, op, hm).length ? side(me, op, hm) - side(op, me, ho) + 8 : ply - WIN;
+    const key = (me * 16777216 + op) * 32 + hm * 2 + (ho < hm ? 1 : 0), e = tt.get(key);
+    if (e && e.d >= d && Math.abs(e.s) < WIN / 2) { if (e.f === 0 || (e.f > 0 ? e.s >= be : e.s <= al)) return e.s; }
+    const list = gen(me, op, hm); if (!list.length) return ply - WIN;
+    if (e) { const i = list.indexOf(e.m); if (i > 0) { list.splice(i, 1); list.unshift(e.m); } }
+    let best = -Infinity, bm = 0; const a0 = al;
+    for (const c of list) {
+      const s = -after(me, op, hm, ho, c, d - 1, -be, -al, ply + 1);
+      if (stop) return 0;
+      if (s > best) { best = s; bm = c; } if (s > al) al = s; if (al >= be) break;
+    }
+    if (tt.size > 600000) tt.clear();
+    tt.set(key, { d, s: best, m: bm, f: best >= be ? 1 : best <= a0 ? -1 : 0 });
+    return best;
+  }
+  function apply(me, op, hm, c) {
+    const to = c & 31, from = (c >> 5 & 31) - 1, cap = (c >> 10) - 1;
+    return [(from < 0 ? me : me & ~(1 << from)) | 1 << to, cap < 0 ? op : op & ~(1 << cap), from < 0 ? hm - 1 : hm];
+  }
+  function after(me, op, hm, ho, c, d, al, be, ply) { const r = apply(me, op, hm, c); return search(r[1], r[0], ho, r[2], d, al, be, ply); }
+
+  /* a: {b,hand,cur,take,level,rep} -> {from,to,cap}, -1 = keiner */
+  function move(a) {
+    let me = 0, op = 0; a.b.forEach((c, p) => { if (c === a.cur) me |= 1 << p; else if (c) op |= 1 << p; });
+    const hm = a.hand[a.cur], ho = a.hand[3 - a.cur], rep = a.rep || {};
+    tt = new Map(); stop = false; nodes = 0;
+    const deep = { easy: 2, mid: 4, hard: 40 }[a.level], noise = { easy: 90, mid: 14, hard: 3 }[a.level];
+    end = Date.now() + (a.ms || (a.level === 'hard' ? 1300 : 900));
+    let list;
+    if (a.take) { const r = removable(op); list = []; for (let p = 0; p < 24; p++) if (r >> p & 1) list.push(p + 1 << 10); }
+    else list = gen(me, op, hm);
+    if (!list.length) return null;
+    const seen = c => {
+      if (a.take || hm || ho || c >> 10) return 0;
+      const b = a.b.slice(); b[(c >> 5 & 31) - 1] = 0; b[c & 31] = a.cur; return rep[b.join('') + (3 - a.cur)] || 0;
+    };
+    let items = list.map(c => ({ c, s: 0, r: seen(c), n: Math.random() * noise })).sort(() => Math.random() - .5), pick = items[0];
+    for (let d = 1; d <= deep && !stop; d++) {
+      let al = -Infinity, best = null; const done = [];
+      for (const it of items) {
+        /* Rauschen vergleicht Züge untereinander, deshalb Fenster entsprechend weiter */
+        let s = a.take ? -search(op & ~(1 << (it.c >> 10) - 1), me, ho, hm, d - 1, -Infinity, noise - al, 1)
+                       : -after(me, op, hm, ho, it.c, d - 1, -Infinity, noise - al, 1);
+        if (stop) break;
+        if (it.r > 1) s = 0; else if (it.r && s < WIN / 2) s -= 30;
+        s += it.n; done.push([s, it]);
+        if (s > al) { al = s; best = it; }
+      }
+      if (best) pick = best;
+      if (stop || Math.abs(al) > WIN / 2) break;
+      items = done.sort((x, y) => y[0] - x[0]).map(x => x[1]);
+    }
+    return a.take ? { cap: (pick.c >> 10) - 1 } : { to: pick.c & 31, from: (pick.c >> 5 & 31) - 1, cap: (pick.c >> 10) - 1 };
+  }
+  return { ADJ, MILLS, move };
+}
+
+/* ============================================================
+   Spielregeln. 0 leer, 1 Weiß, 2 Schwarz
+   ============================================================ */
+const engine = Engine(), { ADJ, MILLS } = engine, CN = ['', 'Weiß', 'Schwarz'];
+let S, undo = [];
+
+function fresh(wins, white) {
+  return { b: Array(24).fill(0), hand: [0, 9, 9], cur: 1, take: false, phase: 'play', last: null, win: 0, why: '',
+    wins: wins || [0, 0], white: white || 0, moves: 0, quiet: 0, rep: {} };
+}
+const count = c => S.b.filter(x => x === c).length;
+const millsAt = (b, p) => MILLS.filter(m => m.includes(p) && m.every(q => b[q] === b[p]));
+function takeable(c) {                       /* Steine der Farbe c, die geschlagen werden dürfen */
+  const all = S.b.map((x, p) => p).filter(p => S.b[p] === c), free = all.filter(p => !millsAt(S.b, p).length);
+  return free.length ? free : all;
+}
+function targets(p) {
+  if (S.hand[S.cur] || S.b[p] !== S.cur) return [];
+  return (count(S.cur) === 3 ? S.b.map((x, i) => i) : ADJ[p]).filter(q => !S.b[q]);
+}
+const seatOf = c => c === 1 ? S.white : 1 - S.white;
+const colorOf = seat => seat === S.white ? 1 : 2;
+function finish(c, why) { S.phase = 'end'; S.take = false; S.win = c; S.why = why; if (c) S.wins[seatOf(c)]++; }
+function next() {
+  S.take = false; S.cur = 3 - S.cur; const c = S.cur;
+  if (count(c) + S.hand[c] < 3) return finish(3 - c, 'Nur noch zwei Steine übrig.');
+  if (!S.hand[c] && !S.b.some((x, p) => x === c && targets(p).length)) return finish(3 - c, 'Kein Zug mehr möglich.');
+  if (S.hand[1] || S.hand[2]) return;
+  const k = S.b.join('') + c; S.rep[k] = (S.rep[k] || 0) + 1;
+  if (S.rep[k] >= 3) finish(0, 'Dreimal dieselbe Stellung.');
+  else if (S.quiet >= 50) finish(0, '50 Züge ohne Mühle.');
+}
+const isPt = p => Number.isInteger(p) && p >= 0 && p < 24;
+
+/* Eine Aktion ausführen. seat: 0/1, liefert Fehlertext oder '' */
+function act(seat, m) {
+  const c = mode === 'two' ? S.cur : colorOf(seat);
+  if (m.t === 'again') { S = fresh(S.wins, mode === 'two' ? 0 : S.moves ? 1 - S.white : S.white); undo = []; return ''; }
+  if (S.phase !== 'play') return '';
+  if (m.t === 'resign') { finish(3 - c, 'Aufgegeben.'); return ''; }
+  if (c !== S.cur) return 'Du bist nicht dran.';
+  const old = JSON.stringify(S);
+  if (m.t === 'take') {
+    if (!S.take || !isPt(m.p) || S.b[m.p] !== 3 - c) return '';
+    if (!takeable(3 - c).includes(m.p)) return 'Dieser Stein ist in einer Mühle geschützt.';
+    undo.push(old); S.b[m.p] = 0; S.moves++; S.quiet = 0; S.rep = {}; S.last = Object.assign({}, S.last, { cap: m.p });
+    next(); return '';
+  }
+  if (m.t !== 'move' || S.take || !isPt(m.to) || S.b[m.to]) return '';
+  if (S.hand[c]) { undo.push(old); S.hand[c]--; S.last = { from: -1, to: m.to, cap: -1 }; }
+  else {
+    if (!isPt(m.from) || S.b[m.from] !== c) return '';
+    if (!targets(m.from).includes(m.to)) return 'Dahin kann der Stein nicht ziehen.';
+    undo.push(old); S.b[m.from] = 0; S.quiet++; S.last = { from: m.from, to: m.to, cap: -1 };
+  }
+  S.b[m.to] = c; S.moves++;
+  if (millsAt(S.b, m.to).length) S.take = true; else next();
+  return '';
+}
+
+/* ============================================================
+   Ablauf
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const LEVELS = [['easy', 'Leicht'], ['mid', 'Mittel'], ['hard', 'Schwer']];
+const EMOS = ['😀', '😂', '😍', '😎', '😭', '😡', '👍', '👏', '🔥', '🤔'];
+const BOTN = ['Kim', 'Ida', 'Emil', 'Nova', 'Otto', 'Frieda', 'Juno', 'Anton', 'Mila', 'Karl', 'Lotte', 'Bruno', 'Greta', 'Theo', 'Paula', 'Hugo', 'Wilma', 'Oskar', 'Romy', 'Fiete'];
+let mode = 'bot', level = 'mid', bot = false, me = 0, names = ['Du', ''], sel = -1, err = '', sure = false, think = 0;
+const ready = () => mode !== 'online' || connected || bot;
+const myTurn = () => S.phase === 'play' && ready() && (mode === 'two' || colorOf(me) === S.cur);
+const pick = l => l[Math.random() * l.length | 0];
+const botName = () => '🤖 ' + pick(BOTN.filter(n => '🤖 ' + n !== names[1]));
+function readName() { const n = $('name').value.trim().slice(0, 14); try { localStorage.setItem('muehle-name', n); } catch (e) {} return n; }
+
+function doAct(m) {
+  err = ''; sure = false; sel = -1;
+  if (mode === 'online' && me === 1) { if (connected) conn.send(m); render(); return; }
+  const was = S; err = act(me, m);
+  if (was !== S) think++;
+  if (bot && !err) { if (m.t === 'take' && S.phase === 'play') botFeel(['😭', '😡', '🤔'], .35); if (S.phase === 'end' && m.t !== 'again') botEnd(); }
+  sendState(); render(); cpu();
+}
+function cpu() {
+  if (!bot || S.phase !== 'play' || colorOf(1) !== S.cur) return;
+  const id = ++think, t0 = Date.now(), wait = (ms, f) => setTimeout(() => { if (id === think && bot) f(); }, ms);
+  const show = m => { const e = act(1, m); if (S.phase === 'end') botEnd(); sendState(); render(); return !e; };
+  const take = p => { if (show({ t: 'take', p }) && S.phase === 'play') botFeel(['😎', '😂', '🔥'], .35); };
+  ask({ b: S.b, hand: S.hand, cur: S.cur, take: S.take, rep: S.rep, level }, r => wait(Math.max(0, 650 - (Date.now() - t0)), () => {
+    if (!r) return;
+    if (S.take) return take(r.cap);
+    show({ t: 'move', from: r.from, to: r.to });
+    if (S.take) wait(800, () => take(r.cap));
+  }));
+}
+let worker = null, waiting = new Map(), askId = 0;
+function ask(a, cb) {
+  const id = ++askId, local = () => setTimeout(() => cb(engine.move(a)), 30);
+  try {
+    if (worker === null) {
+      worker = new Worker(URL.createObjectURL(new Blob(['const E=(' + Engine + ')();onmessage=e=>postMessage({id:e.data.id,r:E.move(e.data.a)})'], { type: 'text/javascript' })));
+      worker.onmessage = e => { const w = waiting.get(e.data.id); waiting.delete(e.data.id); if (w) w.cb(e.data.r); };
+      worker.onerror = () => { worker = false; const l = [...waiting.values()]; waiting.clear(); l.forEach(w => w.local()); };
+    }
+    if (!worker) return local();
+    waiting.set(id, { cb, local }); worker.postMessage({ id, a });
+  } catch (e) { worker = false; local(); }
+}
+function takeBack() {
+  if (mode === 'online' || !undo.length) return;
+  think++; sel = -1; err = ''; sure = false;
+  const wins = S.phase === 'end' && S.win ? S.wins.map((w, i) => w - (i === seatOf(S.win) ? 1 : 0)) : S.wins;
+  do { S = JSON.parse(undo.pop()); } while (bot && (colorOf(0) !== S.cur || S.take) && undo.length);
+  S.wins = wins; shown = S.moves; render(); cpu();
+}
+function setup(o) {
+  mode = o.mode || mode; level = o.level || level;
+  think++; cleanup(); me = 0; sel = -1; err = ''; sure = false; undo = []; emo = ['', ''];
+  bot = mode === 'bot'; names = ['Du', bot ? botName() : ''];
+  S = fresh(); showChoose(); render();
+}
+
+/* ---------- Smileys ---------- */
+let emo = ['', ''], emoT = [0, 0];
+function showEmo(seat, e) {
+  if (!EMOS.includes(e)) return;
+  emo[seat] = e; clearTimeout(emoT[seat]); emoT[seat] = setTimeout(() => { emo[seat] = ''; renderPlayers(); }, 4000);
+  renderPlayers();
+  if (mode === 'online' && me === 0 && connected) conn.send({ t: 'emo', seat, e });
+}
+function botFeel(l, chance) { if (Math.random() < chance) { const n = names[1]; setTimeout(() => { if (bot && names[1] === n) showEmo(1, pick(l)); }, 700 + Math.random() * 900); } }
+function botEnd() { botFeel(S.win === colorOf(1) ? ['😎', '😂', '🔥'] : S.win ? ['👏', '👍', '😭'] : ['🤔', '👍'], .8); }
+function sendEmo(e) {
+  if (mode === 'online' && me === 1) { if (connected) conn.send({ t: 'emo', e }); return; }
+  showEmo(0, e); if (bot) botFeel(EMOS, .6);
+}
+
+/* ---------- Online (PeerJS): Host rechnet das Spiel ---------- */
+const PRE = 'tv-muehle-', ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const myId = Math.random().toString(36).slice(2);
+let peer = null, conn = null, connected = false, room = '', guest = '';
+const sendState = e => { if (mode === 'online' && me === 0 && connected) conn.send({ t: 'state', s: S, names, err: e || '' }); };
+function cleanup() {
+  const c = conn, p = peer; conn = peer = null; connected = false; room = ''; guest = '';
+  try { c && c.close(); } catch (e) {} try { p && p.destroy(); } catch (e) {}
+}
+function showChoose(t) { $('choose').classList.remove('hidden'); $('info').textContent = t || 'Raum erstellen und den Code weitergeben. Im Raum kannst du auch einen Bot hinzufügen.'; }
+function showRoom(t) { $('choose').classList.add('hidden'); $('info').innerHTML = `<div class="code">${room}</div>${t}`; }
+const noNet = () => typeof Peer === 'undefined' && (showChoose('Der Online-Modus braucht eine Internetverbindung.'), true);
+
+function addBot(l) {
+  if (mode !== 'online' || me !== 0 || !room || connected || bot) return;
+  level = l; bot = true; names[1] = botName(); showRoom('Der Bot spielt, bis jemand mit dem Code beitritt.'); render(); cpu();
+}
+function dropBot() { bot = false; think++; names[1] = ''; showRoom('Warte auf Mitspieler …'); render(); }
+
+function hostRoom() {
+  if (noNet()) return;
+  cleanup(); think++; me = 0; bot = false; names = [readName() || 'Gastgeber', '']; S = fresh(); undo = [];
+  const code = Array.from({ length: 4 }, () => pick(ABC)).join('');
+  $('choose').classList.add('hidden'); $('info').textContent = 'Raum wird erstellt …'; render();
+  const p = peer = new Peer(PRE + code);
+  p.on('open', () => { if (p !== peer || room) return; room = code; showRoom('Warte auf Mitspieler …'); render(); });
+  p.on('connection', c => c.on('open', () => {
+    if (p !== peer) return;
+    const d = c.metadata || {}, id = String(d.id || '');
+    /* Derselbe Mitspieler darf seine alte, tote Verbindung ersetzen */
+    if (connected && conn.open && id !== guest) { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); return; }
+    const old = conn; conn = c; connected = true; bot = false; think++;
+    if (old) try { old.close(); } catch (e) {}
+    if (guest !== id) { guest = id; S = fresh(); undo = []; sel = -1; }
+    err = ''; names[1] = String(d.name || '').trim().slice(0, 14) || 'Gast';
+    showRoom('Verbunden.'); sendState(); render();
+    c.on('data', m => {
+      if (c !== conn || !m) return;
+      if (m.t === 'emo') return showEmo(1, m.e);
+      if (!['move', 'take', 'resign', 'again'].includes(m.t) || (m.t === 'again' && S.phase !== 'end')) return;
+      const e = act(1, m);
+      if (e) sendState(e); else { err = ''; sure = false; sel = -1; sendState(); render(); }
+    });
+    c.on('close', () => { if (c !== conn) return; connected = false; showRoom('Mitspieler weg. Mit demselben Code geht es weiter, oder ein Bot übernimmt.'); render(); });
+  }));
+  p.on('disconnected', () => { if (p === peer) try { p.reconnect(); } catch (e) {} });
+  p.on('error', e => {
+    if (p !== peer) return;
+    if (e.type === 'unavailable-id' && !room) return hostRoom();
+    if (connected || room) return;
+    cleanup(); showChoose('Verbindung fehlgeschlagen. Bitte noch einmal versuchen.'); render();
+  });
+}
+function joinRoom() {
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 4) return showChoose('Bitte den 4-stelligen Code eingeben.');
+  if (noNet()) return;
+  cleanup(); think++; me = 1; bot = false; S = fresh(); undo = []; names = ['', readName() || 'Gast'];
+  $('choose').classList.add('hidden'); $('info').textContent = 'Verbinde …'; render();
+  const p = peer = new Peer();
+  const lost = t => { if (p !== peer) return; clearTimeout(timer); cleanup(); showChoose(t); render(); };
+  const timer = setTimeout(() => { if (!connected) lost('Keine Verbindung zum Raum. Bitte noch einmal versuchen.'); }, 20000);
+  p.on('open', () => {
+    if (p !== peer || conn) return;
+    const c = conn = p.connect(PRE + code, { reliable: true, metadata: { id: myId, name: names[1] } });
+    c.on('data', m => {
+      if (p !== peer || !m) return;
+      if (m.t === 'full') return lost('In diesem Raum spielen schon zwei.');
+      if (m.t === 'emo') { if (m.seat === 0 || m.seat === 1) showEmo(m.seat, m.e); return; }
+      if (m.t !== 'state') return;
+      if (!connected) { connected = true; clearTimeout(timer); room = code; shown = m.s.moves; showRoom('Verbunden.'); }
+      if (S.moves !== m.s.moves) { sel = -1; sure = false; }
+      S = m.s; names = m.names; err = m.err || ''; render();
+    });
+    c.on('close', () => lost('Verbindung getrennt. Mit demselben Code wieder beitreten.'));
+  });
+  p.on('error', e => { if (e.type === 'peer-unavailable') lost('Raum nicht gefunden. Code prüfen.'); else if (!connected) lost('Verbindung fehlgeschlagen. Bitte noch einmal versuchen.'); });
+}
+
+/* ============================================================
+   Anzeige
+   ============================================================ */
+const GX = [0, 3, 6, 6, 6, 3, 0, 0], GY = [0, 0, 0, 3, 6, 6, 6, 3];
+const XY = Array.from({ length: 24 }, (_, p) => { const r = p >> 3, i = p & 7, f = v => 62 + 96 * (v === 3 ? 3 : v ? 6 - r : r); return [f(GX[i]), f(GY[i])]; });
+/* Brett einmal zeichnen: Maserung und Linien leicht verwackelt, wie mit dem Stift gezogen */
+const BOARD = (() => {
+  let seed = 77; const R = k => ((seed = seed * 16807 % 2147483647) / 2147483647 - .5) * k, f = x => x.toFixed(1);
+  let h = '<g fill="none" stroke-linecap="round"><g stroke="#694216" stroke-opacity=".17" stroke-width="3">';
+  for (let i = 0; i < 16; i++) { const y = (i + .5) * 44 + R(40); h += `<path d="M0 ${f(y)}C210 ${f(y + R(44))} 490 ${f(y + R(44))} 700 ${f(y + R(28))}"/>`; }
+  h += '</g><g stroke="#33230f" stroke-width="5">';
+  ADJ.forEach((l, p) => l.forEach(q => { if (q < p) return; const [a, b] = XY[p], [c, d] = XY[q]; h += `<path d="M${a} ${b}Q${f((a + c) / 2 + R(7))} ${f((b + d) / 2 + R(7))} ${c} ${d}"/>`; }));
+  return h + '</g></g><g fill="#33230f">' + XY.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="11"/>`).join('') + '</g>';
+})();
+let shown = 0, key = -1;
+const svg = $('board');
+function stone(p, c, cls, style) {
+  const [x, y] = XY[p], w = c === 1;
+  return `<g class="${cls || ''}" style="${style || ''}"><circle cx="${x + 3}" cy="${y + 5}" r="36" fill="#281604" fill-opacity=".35"/><circle cx="${x}" cy="${y}" r="36" fill="${w ? '#f6f3ea' : '#1b1d21'}" stroke="${w ? '#57503f' : '#000'}" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="23" fill="none" stroke="${w ? '#786c54' : '#fff'}" stroke-opacity="${w ? .45 : .3}" stroke-width="3"/></g>`;
+}
+function draw() {
+  const L = S.last, anim = S.moves === shown + 1 && L; shown = S.moves;
+  const ring = (p, col, r, w, dash) => `<circle cx="${XY[p][0]}" cy="${XY[p][1]}" r="${r}" fill="none" stroke="${col}" stroke-width="${w}"${dash ? ' stroke-dasharray="9 7"' : ''}/>`;
+  let h = BOARD;
+  if (L && L.from >= 0) h += ring(L.from, '#b3261e', 20, 4, true);
+  S.b.forEach((c, p) => {
+    if (!c) return; let cls = '', st = '';
+    if (anim && !(L.cap >= 0) && p === L.to) {
+      if (L.from >= 0) { cls = 'slide'; st = `--dx:${XY[L.from][0] - XY[p][0]}px;--dy:${XY[L.from][1] - XY[p][1]}px`; } else cls = 'drop';
+    }
+    h += stone(p, c, cls, st);
+  });
+  if (anim && L.cap >= 0) h += stone(L.cap, 3 - S.b[L.to], 'gone');
+  if (L && L.cap >= 0) h += `<path d="M${XY[L.cap][0] - 14} ${XY[L.cap][1] - 14}l28 28m0 -28l-28 28" stroke="#b3261e" stroke-width="6" stroke-linecap="round"/>`;
+  if (L && S.b[L.to]) {
+    h += `<circle cx="${XY[L.to][0]}" cy="${XY[L.to][1]}" r="8" fill="#e2483f"/>`;
+    if (S.take || L.cap >= 0) millsAt(S.b, L.to).forEach(m => m.forEach(p => h += ring(p, '#2fb866', 30, 6)));
+  }
+  if (myTurn()) {
+    if (S.take) takeable(3 - S.cur).forEach(p => h += ring(p, '#e2483f', 41, 7));
+    else if (sel >= 0) { h += ring(sel, '#1f5fc4', 41, 7); targets(sel).forEach(p => h += `<circle cx="${XY[p][0]}" cy="${XY[p][1]}" r="20" fill="#1f5fc4" stroke="#f6f3ea" stroke-width="3"/>`); }
+  }
+  if (key >= 0 && document.activeElement === svg) h += ring(key, '#0b3f94', 48, 5, true);
+  svg.innerHTML = h;
+}
+const label = s => mode === 'two' ? '' : s === me ? 'Du' : names[s] || 'Gegner';
+function statusText() {
+  if (err) return `<span class="err">${esc(err)}</span>`;
+  if (!ready()) return 'Noch kein Mitspieler';
+  if (S.phase === 'end') {
+    const s = S.win ? mode === 'two' ? CN[S.win] + ' gewinnt!' : seatOf(S.win) === me ? 'Du gewinnst!' : label(seatOf(S.win)) + ' gewinnt!' : 'Unentschieden.';
+    return `<span><b>${esc(s)}</b><br><span class="small">${esc(S.why)}</span></span>`;
+  }
+  const mine = myTurn(), who = mode === 'two' ? CN[S.cur] : mine ? 'Du' : label(seatOf(S.cur));
+  let b = '';
+  if (S.take) b = mine ? 'Mühle! Nimm einen rot umrandeten Stein weg.' : 'Mühle! Ein Stein wird weggenommen.';
+  else if (S.hand[S.cur]) b = mine ? `Stein setzen, noch ${+S.hand[S.cur]} übrig` : '';
+  else if (mine) b = count(S.cur) === 3 ? 'Stein wählen und beliebig springen' : 'Stein antippen, dann das Ziel';
+  return `<span>${esc(who)} ${mine && mode !== 'two' ? 'bist' : 'ist'} dran (${CN[S.cur]})<br><span class="small">${b || '&nbsp;'}</span></span>`;
+}
+function renderPlayers() {
+  $('players').innerHTML = [0, 1].map(s => { const c = mode === 'two' ? s + 1 : colorOf(s), seat = mode === 'two' ? seatOf(c) : s;
+    return `<div class="chip ${S.phase === 'play' && ready() && S.cur === c ? 'turn' : ''}"><span class="stone ${c === 2 ? 's' : ''}"></span><span class="who">${mode === 'two' ? CN[c] : esc(label(s))}<small>${S.hand[c] ? 'Hand: ' + +S.hand[c] + ' · ' : ''}Brett: ${count(c)}<br>Siege: ${+S.wins[seat]}</small></span>${emo[s] && mode !== 'two' ? `<span class="emo">${emo[s]}</span>` : ''}</div>`; }).join('');
+}
+const btn = (k, v, on) => `<button type="button" class="sec" data-${k}="${v[0]}" aria-pressed="${on}">${v[1]}</button>`;
+function render() {
+  $('o-mode').innerHTML = [['two', 'Zu zweit'], ['bot', 'Bot'], ['online', 'Online']].map(m => btn('mode', m, m[0] === mode)).join('');
+  $('o-level').classList.toggle('hidden', mode !== 'bot');
+  $('o-level').innerHTML = LEVELS.map(l => btn('level', l, l[0] === level)).join('');
+  $('online').classList.toggle('hidden', mode !== 'online');
+  $('botrow').classList.toggle('hidden', !(mode === 'online' && me === 0 && room && !connected));
+  $('botrow').innerHTML = bot ? '<button type="button" class="sec" data-dropbot="1">− Bot</button>' : '<span>+ Bot:</span>' + LEVELS.map(l => `<button type="button" class="sec" data-addbot="${l[0]}">${l[1]}</button>`).join('');
+  renderPlayers();
+  $('status').innerHTML = statusText();
+  $('emos').classList.toggle('hidden', mode === 'two' || !ready());
+  const b = (a, t, dis, cls) => `<button type="button" data-act="${a}" class="${cls || 'sec'}"${dis ? ' disabled' : ''}>${t}</button>`;
+  $('acts').innerHTML = (S.phase === 'end' ? b('again', 'Neue Runde', !ready(), ' ') : '')
+    + (mode !== 'online' ? b('undo', 'Zurück', !undo.length) : '')
+    + (S.phase === 'play' ? b('resign', sure ? 'Wirklich aufgeben?' : 'Aufgeben', !ready() || !S.moves || (mode !== 'online' && !myTurn()), 'sec danger') : '');
+  draw();
+}
+
+/* ---------- Eingabe ---------- */
+function hit(p) {
+  if (!myTurn()) return;
+  const c = S.b[p];
+  if (S.take) { if (c === 3 - S.cur) doAct({ t: 'take', p }); return; }
+  if (S.hand[S.cur]) { if (!c) doAct({ t: 'move', to: p }); return; }
+  err = '';
+  if (c === S.cur) { const ok = targets(p).length; sel = sel === p || !ok ? -1 : p; if (!ok) err = 'Dieser Stein kann nicht ziehen.'; return render(); }
+  if (sel >= 0 && !c) { if (targets(sel).includes(p)) return doAct({ t: 'move', from: sel, to: p }); err = 'Dahin kann der Stein nicht ziehen.'; }
+  render();
+}
+svg.addEventListener('pointerdown', () => { key = -1; });
+svg.addEventListener('click', e => {
+  const r = svg.getBoundingClientRect(), f = 700 / svg.clientWidth, x = (e.clientX - r.left - svg.clientLeft) * f, y = (e.clientY - r.top - svg.clientTop) * f;
+  const d = XY.map(([a, b]) => Math.hypot(a - x, b - y)), p = d.indexOf(Math.min(...d)); if (d[p] < 62) hit(p);
+});
+svg.addEventListener('keydown', e => {
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (d) {
+    if (key < 0) key = 0;
+    else { const q = ADJ[key].find(q => Math.sign(XY[q][0] - XY[key][0]) === d[0] && Math.sign(XY[q][1] - XY[key][1]) === d[1]); if (q !== undefined) key = q; }
+    draw(); svg.setAttribute('aria-label', `Punkt ${key + 1}: ${CN[S.b[key]] || 'frei'}`);
+  } else if (e.key === 'Enter' || e.key === ' ') { if (key >= 0) hit(key); } else return;
+  e.preventDefault();
+});
+svg.addEventListener('blur', () => { if (key >= 0) draw(); });
+document.querySelector('main').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return; const d = t.dataset;
+  if (d.mode) { if (d.mode !== mode) setup({ mode: d.mode }); }
+  else if (d.level) { if (d.level !== level) setup({ level: d.level }); }
+  else if (d.addbot) addBot(d.addbot);
+  else if (d.dropbot) dropBot();
+  else if (d.emo) sendEmo(d.emo);
+  else if (d.act === 'undo') takeBack();
+  else if (d.act === 'resign' && !sure) { sure = true; render(); }
+  else if (d.act) doAct({ t: d.act });
+});
+$('emos').innerHTML = EMOS.map(e => `<button type="button" class="sec" data-emo="${e}">${e}</button>`).join('');
+$('host').addEventListener('click', hostRoom);
+$('join').addEventListener('click', joinRoom);
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
+try { $('name').value = localStorage.getItem('muehle-name') || ''; } catch (e) {}
+setup({});
+</script>
+</body>
+</html>
