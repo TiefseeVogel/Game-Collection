@@ -51,7 +51,10 @@ tr.cur{background:color-mix(in srgb,var(--accent) 25%,transparent);font-weight:7
 .opt small{color:var(--muted)}
 .nt{text-align:center;color:var(--muted);font-size:14px;margin:8px 0}
 #ver{position:fixed;right:6px;bottom:4px;font-size:11px;color:var(--muted);opacity:.7;pointer-events:none;z-index:50}
-</style></head><body><div class="page"><a class="backlink" href="index.html">← Startseite</a><div id="app"></div></div><div id="ver">2027-01-01-16-50</div>
+.vz{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0}
+.vz button[aria-pressed="true"]{background:var(--ink)!important;color:var(--accent-ink)!important}
+.og{text-align:left;margin:16px 0 4px;font-weight:700}
+</style></head><body><div class="page"><a class="backlink" href="index.html">← Startseite</a><div id="app"></div></div><div id="ver">2027-01-01-17-10</div>
 <script>
 const NM={R:'Rot',G:'Grün',B:'Blau',Y:'Gelb'},SC={R:'#d8372f',G:'#2e9e57',B:'#2468c4',Y:'#f2b705',W:'#6b3fa0',N:'#6b7785'},$=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 /* Kartendesign: Farbverlauf [oben, Glanz, dunkel, unten] je Farbe */
@@ -94,8 +97,12 @@ const OD=[['S','Gestaltenwandler','Wird beim Ausspielen zum Zauberer oder zum Na
 ['V','Werwolf','Wird gegen die Trumpfkarte getauscht, sein Besitzer bestimmt den Trumpf.'],
 ['J','Jongleur','Wert 7½ in frei gewählter Farbe. Nach dem Stich geben alle eine Karte nach links weiter.'],
 ['C','Wolke','Wert 9¾ in frei gewählter Farbe. Wer sie im Stich hat, ändert am Rundenende seine Ansage um ±1.']];
+/* Regelvarianten, unabhängig von den Sonderkarten */
+const RD=[['PM','Plus/Minus Eins','Alle Ansagen zusammen dürfen nie die Zahl der Stiche ergeben.'],
+['ZF','Farbe trotz Zauberer','Wird ein Zauberer oder Drache zuerst gespielt, bestimmt die nächste Farbkarte die Farbe. Ohne Häkchen muss dann niemand bedienen.']];
+const DEF={S:0,DF:0,O:0,V:0,J:0,C:0,PM:1,ZF:1},allSp=v=>OD.every(o=>!!OPT[o[0]]==v);
 let G=null,peer=null,conns={},hostConn=null,role='',code='',seat=-1,PL=[],err='',nmv='',cdv='',rt=null,tries=0;
-let BOT={},bt=null,jt=null,stg=0,dgTxt='',OPT={S:0,DF:0,O:0,V:0,J:0,C:0,pm:0},ch=null,ps=null;
+let BOT={},bt=null,jt=null,stg=0,dgTxt='',OPT={...DEF},ch=null,ps=null;
 const PFX='wizard-spiel-';
 /* STUN + TURN-Relays: nötig, wenn Geräte in verschiedenen Netzen (z. B. Mobilfunk) sind */
 const PC0={debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
@@ -183,12 +190,13 @@ function doAct(k,a,v,x){if(!G)return;const p=G.ids.indexOf(k);if(p<0)return;
 if(a=='pick')dPick(p,v);else if(a=='wolf')dWolf(p,v);else if(a=='bid')dBid(p,v);else if(a=='play')dPlay(p,v,x);
 else if(a=='pass')dPass(p,v);else if(a=='cloud')dCloud(p,v);else if(a=='cont')dCont(p)}
 function quit(){if(confirm(role=='h'?'Spiel beenden? Alle Mitspieler werden getrennt.':'Spiel wirklich verlassen? Ohne dich kann die Runde nicht weitergehen.'))leave()}
-function restart(){if(seat!=0||!G)return;if(!confirm('Spiel mit denselben Spielern von vorne starten?'))return;const{n,ids,N,sp,pm,bots}=G;G={n,ids,N,sp,pm,bots,R:60/N,sc:Array(N).fill(0),r:0,dealer:-1};next()}
+function restart(){if(seat!=0||!G)return;if(!confirm('Spiel mit denselben Spielern von vorne starten?'))return;const{n,ids,N,sp,pm,zf,bots}=G;G={n,ids,N,sp,pm,zf,bots,R:60/N,sc:Array(N).fill(0),r:0,dealer:-1};next()}
 function setOpt(k){if(role!='h'||G)return;OPT[k]=OPT[k]?0:1;render()}
-/* ---- Spiellogik (Jubiläumsedition) ---- */
+function preset(v){if(role!='h'||G)return;OD.forEach(o=>OPT[o[0]]=v);render()}
+/* ---- Spiellogik (Grundspiel und Jubiläumsedition) ---- */
 function start(){const ids=[0,1,2,3,4,5].filter(i=>PL[i]!==undefined),N=ids.length;if(N<3)return;
 const sp=(OPT.S?'S':'')+(OPT.DF?'DF':'')+(OPT.O?'O':'')+(OPT.V?'V':'')+(OPT.J?'J':'')+(OPT.C?'C':'');
-G={bots:ids.map(i=>!!BOT[i]),n:ids.map(i=>PL[i]),ids,N,sp,pm:true,R:60/N,sc:Array(N).fill(0),r:0,dealer:-1};next()}
+G={bots:ids.map(i=>!!BOT[i]),n:ids.map(i=>PL[i]),ids,N,sp,pm:!!OPT.PM,zf:!!OPT.ZF,R:60/N,sc:Array(N).fill(0),r:0,dealer:-1};next()}
 function next(){G.r++;if(G.r>G.R){G.ph='end';return render()}
 G.dealer=(G.dealer+1)%G.N;let d=[];
 for(const s of 'RGBY')for(let v=1;v<=13;v++)d.push({s,v});
@@ -213,10 +221,10 @@ const wv=h.splice(i,1)[0];h.push(G.tc);sortHand(h);G.tc=wv;
 G.trump=s=='-'?null:s;G.note='🐺 '+G.n[p]+' tauscht den Werwolf gegen die Trumpfkarte – '+(G.trump?'Trumpf: '+NM[G.trump]:'kein Trumpf');
 G.ph='bid';G.turn=G.lead;render()}
 function dBid(p,b){if(G.ph!='bid'||G.turn!=p||!Number.isInteger(b)||b<0||b>G.r)return;
-if(G.bids.filter(x=>x!=null).length==G.N-1&&b==G.r-G.bids.reduce((q,x)=>q+(x||0),0))return;
+if(G.pm&&G.bids.filter(x=>x!=null).length==G.N-1&&b==G.r-G.bids.reduce((q,x)=>q+(x||0),0))return;
 G.bids[G.turn]=b;if(G.bids.every(x=>x!=null)){G.ph='play';G.turn=G.lead;G.trick=[]}else G.turn=(G.turn+1)%G.N;render()}
-/* Zu bedienende Farbe: Narr, Fee, Bombe überspringen; Zauberer/Drache = keine Pflicht */
-function led(){for(const t of G.trick){if('NFOWD'.includes(t.k))continue;return t.col}return null}
+/* Zu bedienende Farbe: Narr, Fee, Bombe überspringen; Zauberer/Drache je nach Regelvariante (G.zf) */
+function led(){for(const t of G.trick){if('NFO'.includes(t.k))continue;if('WD'.includes(t.k)){if(G.zf===false)return null;continue}return t.col}return null}
 function ok(p,c){const l=led();return !l||!'RGBY'.includes(c.s)||c.s==l||!G.hands[p].some(x=>x.s==l)}
 function mkE(p,c,x){
 if(c.s=='W')return{p,c,k:'W'};
@@ -272,7 +280,7 @@ function wouldWin(p,e){const sv=G.trick;G.trick=sv.concat([e]);let r;try{r=win()
 function botBid(p){const h=G.hands[p],t=G.trump;let s=0;
 for(const c of h){if(c.s=='W'||c.s=='D')s+=1;else if(c.s=='S')s+=.6;else if(c.s=='J'||c.s=='C')s+=.25;
 else if('RGBY'.includes(c.s)){if(c.s==t)s+=c.v>=12?1:c.v>=9?.7:c.v>=6?.35:.1;else s+=c.v==13?.6:c.v==12?.3:c.v==11?.12:0}}
-const last=G.bids.filter(x=>x!=null).length==G.N-1,f=last?G.r-G.bids.reduce((q,x)=>q+(x||0),0):-1;
+const last=G.pm&&G.bids.filter(x=>x!=null).length==G.N-1,f=last?G.r-G.bids.reduce((q,x)=>q+(x||0),0):-1;
 let b=Math.min(G.r,Math.max(0,Math.round(s)));
 if(b==f){const c=[b-1,b+1].filter(x=>x>=0&&x<=G.r&&x!=f);c.sort((x,y)=>Math.abs(x-s)-Math.abs(y-s));b=c[0]}
 return b}
@@ -307,12 +315,12 @@ const colBtns=f=>'RGBY'.split('').map(s=>`<button class="suit s${s}" style="back
 function draw0(){const a=$('app'),E=err?`<p class=err>${esc(err)}</p>`:'';
 if(!role){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box><p>Jeder spielt auf seinem eigenen Gerät (3–6 Spieler).</p><input id=nm placeholder="Dein Name" value="${esc(nmv)}"><button onclick="create()">Neues Spiel erstellen</button><hr><input id=cd placeholder="Spiel-Code" maxlength=4 value="${esc(cdv)}" style="text-transform:uppercase"><button onclick="join()">Beitreten</button>${E}</div>
 <div class=box><button class=sec onclick="diag()">Netzwerk testen</button><p class=small>${esc(dgTxt)}</p></div>
-<div class=box style="text-align:left;font-size:14px"><b>Kurzregeln (Jubiläumsedition):</b> 60 Karten, 3: 20 / 4: 15 / 5: 12 / 6: 10 Runden. Stiche ansagen. Farbe bedienen, Zauberer (Z) gewinnt immer, Narr (N) nie. Spielt jemand zuerst einen Zauberer oder Narren, bestimmt die nächste gespielte Farbkarte die Farbe des Stichs. Richtig: 20 + 10 pro Stich, sonst −10 pro Abweichung. Der Host kann in der Lobby die Sonderkarten (Gestaltenwandler, Drache, Fee, Bombe, Werwolf, Jongleur, Wolke) und die Variante „Plus/Minus Eins“ zuschalten.<br><br><b>Technik:</b> Die Geräte verbinden sich direkt miteinander. Der Ersteller ist Host – schließt er die Seite, pausiert das Spiel und läuft beim erneuten Öffnen weiter.</div>`;return}
+<div class=box style="text-align:left;font-size:14px"><b>Kurzregeln:</b> 60 Karten, 3: 20 / 4: 15 / 5: 12 / 6: 10 Runden. Stiche ansagen. Farbe bedienen, Zauberer (Z) gewinnt immer, Narr (N) nie. Wird zuerst ein Narr gespielt, bestimmt die nächste Farbkarte die Farbe des Stichs. Richtig: 20 + 10 pro Stich, sonst −10 pro Abweichung. In der Lobby wählt der Host Grundspiel oder Jubiläum (mit Gestaltenwandler, Drache, Fee, Bombe, Werwolf, Jongleur und Wolke) und die Regelvarianten.<br><br><b>Technik:</b> Die Geräte verbinden sich direkt miteinander. Der Ersteller ist Host – schließt er die Seite, pausiert das Spiel und läuft beim erneuten Öffnen weiter.</div>`;return}
 if(!G&&((role=='c'&&seat<0)||(role=='h'&&!(peer&&peer.open)))){a.innerHTML=`<h1>🧙 Wizard Online</h1><div class=box>Verbinde…<br><button class="sec" onclick="leave()">Abbrechen</button></div>`+E;return}
 if(!G){const lst=[0,1,2,3,4,5].filter(i=>PL[i]!==undefined);
-const opts=OD.map(([k,t,d])=>`<label class=opt><input type=checkbox ${OPT[k]?'checked':''} ${seat==0?'':'disabled'} onchange="setOpt('${k}')"><span><b>${t}</b><br><small>${d}</small></span></label>`).join('');
+const mkO=D=>D.map(([k,t,d])=>`<label class=opt><input type=checkbox ${OPT[k]?'checked':''} ${seat==0?'':'disabled'} onchange="setOpt('${k}')"><span><b>${t}</b><br><small>${d}</small></span></label>`).join(''),dis=seat==0?'':'disabled';
 a.innerHTML=`<h1>🧙 Lobby</h1><div class=box>Spiel-Code teilen:<div class=code>${esc(code)}</div>${lst.map(i=>`<p>${i==seat?'👉 ':''}${esc(PL[i])}${i==0?' (Host)':''}${seat==0&&BOT[i]?` <button class=sec style="padding:2px 10px;margin-left:8px" onclick="rmBot(${i})">✕</button>`:''}</p>`).join('')}${seat==0?`<button class=sec ${lst.length>=6?'disabled':''} onclick="addBot()">🤖 Bot hinzufügen</button>`:''}</div>
-<div class=box><b>Spielvariante</b><br><small>${seat==0?'Ohne Häkchen: Grundspiel mit 60 Karten.':'Der Host wählt die Sonderkarten.'}</small>${opts}</div>
+<div class=box><b>Spielvariante</b>${seat==0?'':'<br><small>Der Host wählt die Variante.</small>'}<div class=vz><button class=sec ${dis} aria-pressed="${allSp(false)}" onclick="preset(0)">Grundspiel</button><button class=sec ${dis} aria-pressed="${allSp(true)}" onclick="preset(1)">Jubiläum</button></div><small>Grundspiel: 60 Karten. Jubiläum: mit allen Sonderkarten. Einzelne Karten kannst du unten an- und abwählen.</small><div class=og>Sonderkarten</div>${mkO(OD)}<div class=og>Regeln</div>${mkO(RD)}</div>
 <div class=box>${seat==0?`<button ${lst.length<3?'disabled':''} onclick="start()">Spiel starten (${lst.length} Spieler)</button>${lst.length<3?'<br><small>Mindestens 3 Spieler nötig – fehlende kannst du mit Bots auffüllen</small>':''}`:'<p>Warte, bis der Host startet…</p>'}<br><button class="sec" onclick="leave()">Verlassen</button>${E}</div>`;return}
 const g=G,me=M();
 if(g.ph=='end'){const o=g.n.map((n,i)=>[esc(n),g.sc[i]]).sort((x,y)=>y[1]-x[1]);
@@ -325,7 +333,7 @@ const myNow=(act&&mine)||(g.ph=='td'&&g.w==me)||(g.ph=='pass'&&me>=0&&g.pass[me]
 const bt={pick:'wähle die Trumpffarbe',wolf:'tausche den Werwolf',bid:'sag deine Stiche an',play:'spiele eine Karte',cl:'ändere deine Ansage',td:'tippe auf „Weiter“',pass:'wähle eine Karte zum Weitergeben'};
 const banner=myNow?`<div class="turn-b on">👉 DU BIST DRAN – ${bt[g.ph]}</div>`:act?`<div class="turn-b">⏳ ${nm(T)} ist dran…</div>`:g.ph=='td'?`<div class="turn-b">⏳ ${nm(g.w)} muss weiterklicken…</div>`:g.ph=='pass'?`<div class="turn-b">⏳ Warte auf die anderen…</div>`:'';
 const spTxt=(g.sp||'').split('').map(s=>SP[s][2]).join(' ');
-let h=banner+`<div class=top><b>Runde ${g.r}/${g.R}</b><span>Code ${esc(code)}</span></div>${spTxt?`<div class=nt>Sonderkarten: ${spTxt}</div>`:''}<div class="tb${g.trump=='Y'?' ty':''}" style="background:${g.trump?SC[g.trump]:'#4a5560'}">${g.tc?`<div>${backEl()}</div><div>${cardEl(g.tc,0,'p')}</div>`:''}<div><small>TRUMPF</small><div class=tn>${g.trump?'★ '+NM[g.trump]+' ★':(g.ph=='pick'||g.ph=='wolf')?'Wird gewählt…':'Kein Trumpf'}</div></div></div>`;
+let h=banner+`<div class=top><b>Runde ${g.r}/${g.R}</b><span>Code ${esc(code)}</span></div><div class=nt>${[spTxt?'Sonderkarten: '+spTxt:'Grundspiel',g.pm?'Plus/Minus Eins':'',g.zf===false?'':'Farbe trotz Zauberer'].filter(Boolean).join(' · ')}</div><div class="tb${g.trump=='Y'?' ty':''}" style="background:${g.trump?SC[g.trump]:'#4a5560'}">${g.tc?`<div>${backEl()}</div><div>${cardEl(g.tc,0,'p')}</div>`:''}<div><small>TRUMPF</small><div class=tn>${g.trump?'★ '+NM[g.trump]+' ★':(g.ph=='pick'||g.ph=='wolf')?'Wird gewählt…':'Kein Trumpf'}</div></div></div>`;
 h+=`<div class=tw><table><tr><th>Spieler</th><th>Ansage</th><th>Stiche</th><th>Punkte</th></tr>${g.n.map((n,i)=>`<tr class="${act&&i==T?'cur':''}"><td>${nm(i)}${i==me?' (du)':''}${i==g.dealer?' 🃏':''}${g.off&&g.off[i]?' <small>(offline)</small>':''}</td><td>${g.bids[i]??'–'}</td><td>${g.won[i]}</td><td>${g.sc[i]}</td></tr>`).join('')}</table></div>`;
 if(g.note)h+=`<div class=nt>${esc(g.note)}</div>`;
 if(g.trick.length)h+=`<div class=tr>${g.trick.map(t=>`<div>${cardEl(t.c,0,'p',t)}<small>${nm(t.p)}</small></div>`).join('')}</div>`;
@@ -338,7 +346,7 @@ else if(act&&!mine)h+=`<div class=box>${nm(T)} ${waitTxt[g.ph]}…</div>`;
 else if(g.ph=='pick')h+=`<div class=box><b>Wähle die Trumpffarbe (${g.tc&&g.tc.s=='W'?'Zauberer':g.tc&&SP[g.tc.s]?SP[g.tc.s][0]:'Sonderkarte'} aufgedeckt):</b><br>${colBtns(s=>`act('pick','${s}')`)}</div>`;
 else if(g.ph=='wolf')h+=`<div class=box><b>🐺 Du hast den Werwolf!</b><br>Er wird gegen die aufgedeckte Karte getauscht. Bestimme die Trumpffarbe:<br>${colBtns(s=>`act('wolf','${s}')`)}<button class="sec" onclick="act('wolf','-')">Kein Trumpf</button></div>`;
 else if(g.ph=='cl'){const b=g.bids[me];h+=`<div class=box><b>☁️ Die Wolke liegt in deinen Stichen!</b><br>Deine Ansage (${b}) muss sich ändern:<br><button ${b>=g.r?'disabled':''} onclick="act('cloud',1)">+1 (${b+1})</button><button ${b<=0?'disabled':''} onclick="act('cloud',-1)">−1 (${b-1})</button></div>`}
-else if(g.ph=='bid'){const last=g.bids.filter(x=>x!=null).length==g.N-1,f=last?g.r-g.bids.reduce((s,x)=>s+(x||0),0):-1;
+else if(g.ph=='bid'){const last=g.pm&&g.bids.filter(x=>x!=null).length==g.N-1,f=last?g.r-g.bids.reduce((s,x)=>s+(x||0),0):-1;
 h+=`<div class=box><b>Wie viele Stiche machst du?</b><br>${Array.from({length:g.r+1},(_,i)=>`<button ${i==f?'disabled':''} onclick="act('bid',${i})">${i}</button>`).join('')}${f>=0?`<p style="font-size:13px">Die Ansagen dürfen zusammen nicht ${g.r} ergeben – die ${f} ist gesperrt.</p>`:''}</div>`}
 else if(g.ph=='play'){h+=`<p style="text-align:center"><b>Du bist dran – spiele eine Karte:</b></p>`;
 if(ch!==null&&g.hands[me][ch]){const c=g.hands[me][ch];
@@ -355,6 +363,6 @@ function turnFx(m){try{document.body.classList.toggle('myturn',m);document.title
 function draw(){turnFx(!!draw0())}
 draw();
 try{const s=JSON.parse(localStorage.getItem('wz')||'null');
-if(s&&s.code&&s.role=='h'){nmv=s.nmv||'';G=s.G||null;PL=(s.PL||[]).map(x=>x==null?undefined:x);OPT=s.OPT||OPT;BOT=s.BOT||{};hostStart(s.code,true);draw()}
+if(s&&s.code&&s.role=='h'){nmv=s.nmv||'';G=s.G||null;PL=(s.PL||[]).map(x=>x==null?undefined:x);OPT={...DEF,...s.OPT};BOT=s.BOT||{};hostStart(s.code,true);draw()}
 else if(s&&s.code&&s.role=='c'){nmv=s.nmv||'';seat=s.seat;clientStart(s.code,true);draw()}}catch(e){}
 </script></body></html>
