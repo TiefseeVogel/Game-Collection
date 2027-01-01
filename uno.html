@@ -37,7 +37,7 @@
 @media(max-width:560px){.card{width:54px;height:80px;font-size:20px}.card.big{width:70px;height:104px}}
 </style></head><body>
 <div class="page wide"><a class="backlink" href="index.html">← Startseite</a>
-<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-21</div>
+<div id="app"></div></div><div id="toast"></div><div style="position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--muted)">2027-01-01-21-25</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 /* Hell: rot/gelb/grün/blau – Dunkel: pink/türkis/orange/lila. Werte: 1-9, D=Zieh, R=Retour, S=Aussetzen, F=Flip, W=Farbwahl, X=Farbwahl+Zieh */
@@ -64,7 +64,7 @@ const EMOS=['😀','😂','😍','😎','😭','😡','👍','👏','🔥','🤔
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',3500)};
-let peer,conn,role,code='',G=null,view=null,sel=[],wasMine=false,myName=localStorage.getItem('flipName')||'',pickIdx=null;
+let peer,conn,role,code='',G=null,view=null,sel=[],dpend=null,wasMine=false,myName=localStorage.getItem('flipName')||'',pickIdx=null;
 
 /* ---------- Host: Spiellogik (Regeln laut PDF GDR44) ---------- */
 const F=c=>c[G.side==='d'?'d':'l'];
@@ -93,13 +93,19 @@ function hit(i,k){let tot=0;for(let j=0;j<k;j++){const r=Math.random(),c=r<.35?0
   lg(G.pl[i].name+' drückt den Launcher '+k+'× und bekommt '+tot+' Karte'+(tot===1?'':'n'))}
 const dN={c:2,l:1,d:5,e:2};
 function penD(j,ps){if(ps==='e')hit(j,2);else{drw(j,dN[ps]);lg(G.pl[j].name+' zieht '+dN[ps]+' und setzt aus')}}
-function dopts(f){const C=['r','y','g','b'];if(f.v==='W')return C.map(c=>[2,c]);if(f.v==='N')return [1,2,3,4,5,6,7,8,9,10].map(k=>[k,f.c]);return [[+f.v,f.c]]}
-function dmatch(cs,pile){let best=-1;
-  for(const [pv,pc] of dopts(pile)){
-    if(cs.length===1){for(const [v,c] of dopts(cs[0]))if(v===pv)best=Math.max(best,c===pc?1:0);
-      if(pile.v!=='W'&&cs[0].v!=='W'&&cs[0].c===pile.c)best=Math.max(best,0)}
-    else{for(const [v1,c1] of dopts(cs[0]))for(const [v2,c2] of dopts(cs[1]))if(v1+v2===pv&&c1===pc&&c2===pc)best=2}}
+function dopts(f,col){const C=['r','y','g','b'];
+  if(f.v==='W'){if(f.fx)return [[2,f.c]];return (col?[col]:C).map(c=>[2,c])}
+  if(f.v==='N')return [1,2,3,4,5,6,7,8,9,10].map(k=>[k,f.c]);return [[+f.v,f.c]]}
+const needsCol=(cs,pile)=>cs.some(c=>c.v==='W'&&!c.fx)||(pile.v==='W'&&!pile.fx);
+function dmatch(cs,pile,col){let best=-1;
+  for(const [pv,pc] of dopts(pile,col)){
+    if(cs.length===1){for(const [v,c] of dopts(cs[0],col))if(v===pv)best=Math.max(best,c===pc?1:0);
+      const free=f=>f.v==='W'&&!f.fx;
+      if(!free(pile)&&!free(cs[0])&&cs[0].c===pile.c)best=Math.max(best,0)}
+    else{for(const [v1,c1] of dopts(cs[0],col))for(const [v2,c2] of dopts(cs[1],col))if(v1+v2===pv&&c1===pc&&c2===pc)best=2}}
   return best}
+function dbest(cs,pile){if(!needsCol(cs,pile))return{b:dmatch(cs,pile),col:null};
+  let r={b:-1,col:null};for(const c of ['r','y','g','b']){const b=dmatch(cs,pile,c);if(b>r.b)r={b,col:c}}return r}
 function dosNext(i){const p=G.pl[i];G.used=[];G.b1=0;G.b2=0;G.drew=false;G.need=0;G.ph='play';
   if(p.hand.length===2&&!p.uno)G.vuln=i;G.cur=nx(i)}
 function dosWin(i){const p=G.pl[i];
@@ -122,13 +128,16 @@ function dosAct(i,m){
     const ids=m.cards,k=m.pile;
     if(!Array.isArray(ids)||ids.length<1||ids.length>2||new Set(ids).size!==ids.length||!ids.every(x=>Number.isInteger(x)&&x>=0&&x<p.hand.length))return;
     if(!Number.isInteger(k)||k<0||k>=G.cr.length||G.used.includes(k))return;
-    const cards=ids.map(x=>F(p.hand[x])),bo=dmatch(cards,F(G.cr[k]));if(bo<0)return;
+    const cards=ids.map(x=>F(p.hand[x])),pf=F(G.cr[k]),nc=needsCol(cards,pf),col=nc?m.col:null;
+    if(nc&&!['r','y','g','b'].includes(col))return;const bo=dmatch(cards,pf,col);if(bo<0)return;
     G.vuln=-1;
     const ws=ids.map(x=>p.hand[x]),old=G.cr[k];
     ids.slice().sort((a,b)=>b-a).forEach(x=>p.hand.splice(x,1));
-    G.disc.push(old);ws.slice(0,-1).forEach(w=>G.disc.push(w));G.cr[k]=ws[ws.length-1];
+    G.disc.push(old);ws.slice(0,-1).forEach(w=>G.disc.push(w));let top=ws[ws.length-1];
+    if(F(top).v==='W'&&!F(top).fx){const nf={...F(top),c:col,fx:1};top={l:nf,d:nf}}
+    G.cr[k]=top;
     G.used.push(k);if(bo===1)G.b1++;if(bo===2)G.b2++;
-    lg(p.name+' legt '+cards.map(c=>desc(c,'s')).join(' + ')+' auf '+desc(F(old),'s')+(bo===2?' – doppelte Farbe! Alle anderen ziehen':''));
+    lg(p.name+' legt '+cards.map(c=>desc(c,'s')).join(' + ')+(nc?' ('+CN[col]+')':'')+' auf '+desc(F(old),'s')+(bo===2?' – doppelte Farbe! Alle anderen ziehen':''));
     if(!p.hand.length)dosWin(i);return}
   if(m.t==='ddraw'){if(G.used.length||G.drew)return;G.vuln=-1;const c=pull();if(!c){dosNext(i);return}
     p.hand.push(c);p.uno=false;G.drew=true;lg(p.name+' zieht eine Karte');return}
@@ -141,9 +150,9 @@ function botDos(){const i=G.cur,p=G.pl[i];if(p.hand.length<=3)p.uno=true;
   if(G.ph!=='play')return;
   let best=null;const h=p.hand.length;
   for(let k=0;k<G.cr.length;k++){if(G.used.includes(k))continue;const pf=F(G.cr[k]);
-    for(let a=0;a<h;a++){let b=dmatch([F(p.hand[a])],pf);if(b>=0&&(!best||b+.5>best.s))best={s:b+.5,cards:[a],pile:k};
-      for(let c=a+1;c<h;c++){b=dmatch([F(p.hand[a]),F(p.hand[c])],pf);if(b>=0&&(!best||b+1>best.s))best={s:b+1,cards:[a,c],pile:k}}}}
-  if(best){act(i,{t:'dmatch',cards:best.cards,pile:best.pile});return}
+    for(let a=0;a<h;a++){let r=dbest([F(p.hand[a])],pf),b=r.b;if(b>=0&&(!best||b+.5>best.s))best={s:b+.5,cards:[a],pile:k,col:r.col};
+      for(let c=a+1;c<h;c++){r=dbest([F(p.hand[a]),F(p.hand[c])],pf);b=r.b;if(b>=0&&(!best||b+1>best.s))best={s:b+1,cards:[a,c],pile:k,col:r.col}}}}
+  if(best){act(i,{t:'dmatch',cards:best.cards,pile:best.pile,col:best.col});return}
   if(G.used.length){act(i,{t:'dend'});return}
   act(i,G.drew?{t:'dpass'}:{t:'ddraw'})}
 function startRound(){
@@ -304,8 +313,12 @@ function dosHand(i){const v=view;if(v.cur!==v.me)return;
   const k=sel.indexOf(i);if(k>=0)sel.splice(k,1);else{if(sel.length>=2)sel.shift();sel.push(i)}render()}
 function dosPile(k){const v=view;if(v.ph!=='play'||v.cur!==v.me||v.used.includes(k))return;
   if(!sel.length){toast('Wähle zuerst 1–2 Handkarten aus.');return}
-  if(dmatch(sel.map(x=>v.hand[x]),v.cr[k])<0){toast('Das passt nicht: Zahl, Farbe oder eine Summe aus zwei Karten in Stapelfarbe muss zur Mittelkarte passen.');return}
-  const c=sel.slice();sel=[];send({t:'dmatch',cards:c,pile:k})}
+  const cs=sel.map(x=>v.hand[x]),pf=v.cr[k];
+  if(dbest(cs,pf).b<0){toast('Das passt nicht: Zahl, Farbe oder eine Summe aus zwei Karten in Stapelfarbe muss zur Mittelkarte passen.');return}
+  const c=sel.slice();
+  if(needsCol(cs,pf)){dpend={cards:c,pile:k,opts:['r','y','g','b'].filter(x=>dmatch(cs,pf,x)>=0)};render();return}
+  sel=[];send({t:'dmatch',cards:c,pile:k})}
+function dosCol(col){const d=dpend;if(!d)return;dpend=null;sel=[];send({t:'dmatch',cards:d.cards,pile:d.pile,col})}
 function clickCard(i){
   if(view.mode==='dos')return dosHand(i);
   const v=view,f=v.hand[i];if(v.ph!=='play'||v.cur!==v.me||(v.drawn!==null&&v.drawn!==i)||!okv(f))return;
@@ -337,13 +350,14 @@ function render(){
   if(v.mode==='dos'){
     if(ph==='end'){}
     else if(ph==='bonus')status=myTurn?`Lege ${v.need} Bonuskarte${v.need===1?'':'n'} aus deiner Hand in die Mitte (Karte antippen).`:`${esc(v.pl[v.cur].name)} legt Bonuskarten …`;
-    else status=myTurn?(v.used.length?'Weitere Karten anlegen oder „Zug beenden“.':v.drew?'Du hast gezogen – lege an oder passe.':'Wähle 1–2 Handkarten (gleiche Zahl, Summe in Stapelfarbe oder einfach gleiche Farbe) und tippe auf eine Mittelkarte – oder ziehe vom Stapel.'):`${esc(v.pl[v.cur].name)} ist dran.`}
+    else status=myTurn?(v.used.length?'Weitere Karten anlegen oder „Zug beenden“.':v.drew?'Du hast gezogen – lege an oder passe.':'Wähle 1–2 Handkarten (gleiche Zahl, Summe in Stapelfarbe oder einfach gleiche Farbe). Bei einer Wild-DOS-2 wählst du die Farbe und tippe auf eine Mittelkarte – oder ziehe vom Stapel.'):`${esc(v.pl[v.cur].name)} ist dran.`}
   try{document.title=mine?'▶ Du bist dran! – Uno':'Uno Online'}catch(e){}
   if(mine&&!wasMine&&navigator.vibrate)try{navigator.vibrate(200)}catch(e){}
   wasMine=mine;
-  if(!(mine&&ph==='play'&&v.mode==='dos'))sel=[];else sel=sel.filter(x=>x<v.hand.length);
+  if(!(mine&&ph==='play'&&v.mode==='dos')){sel=[];dpend=null}else sel=sel.filter(x=>x<v.hand.length);
   const banner=ph==='end'?'':mine?'<div class="turn">▶ DU BIST DRAN!</div>':`<div class="turn wait">${esc(v.pl[v.cur].name)} ist dran …</div>`;
   const picker=(pickIdx!==null||(ph==='pick'&&myTurn))?`<div class="box pick row">Farbe wählen: ${[...SD[v.side]].map(c=>`<button style="background:${CL[c]}" aria-label="${CN[c]}" onclick="${pickIdx!==null?`pickColor('${c}')`:`send({t:'color',c:'${c}'})`}"></button>`).join('')}</div>`:'';
+  const dpick=dpend?`<div class="box pick row">Farbe der 2 wählen: ${dpend.opts.map(c=>`<button style="background:${CL[c]}" aria-label="${CN[c]}" onclick="dosCol('${c}')"></button>`).join('')}<button class="sec" onclick="dpend=null;render()">Abbrechen</button></div>`:'';
   const tgt=ph==='target'&&myTurn?`<div class="box row">Ziel: ${v.pl.map((p,i)=>i===v.me?'':`<button onclick="send({t:'target',p:${i}})">${esc(p.name)}</button>`).join('')}</div>`:'';
   const dosTable=`<div class="table"><div class="card back" ${ph==='play'&&myTurn&&!v.used.length&&!v.drew?`tabindex="0" role="button" onclick="send({t:'ddraw'})" title="Karte ziehen"`:''}>${v.deck}</div>
   <div class="hand" style="flex:1;justify-content:center">${(v.cr||[]).map((f,k)=>cardHtml(f,'s','big '+(v.used.includes(k)?'no':(ph==='play'&&myTurn&&sel.length?'ok':'')),`tabindex="0" role="button" onclick="dosPile(${k})"`)).join('')}</div></div>`;
@@ -362,7 +376,7 @@ function render(){
   ${ph!=='end'&&v.hand.length<=(v.mode==='dos'?3:2)?`<button onclick="send({t:'uno'})" ${me.uno?'disabled':''}>${v.mode==='dos'?'DOS!':'UNO!'}</button>`:''}
   ${v.vuln>=0&&v.vuln!==v.me?`<button onclick="send({t:'catch'})">Erwischt!</button>`:''}
   ${ph==='end'?(v.me===0?`<button onclick="send({t:'next'})">${v.over?'Neues Spiel':'Nächste Runde'}</button>`:'<span class="log">Warte auf den Host …</span>'):''}
-  </div></div>${picker}${tgt}
+  </div></div>${picker}${tgt}${dpick}
   <div class="hand ${mine?'mine':''}">${v.hand.map((f,i)=>{const can=v.mode==='dos'?(myTurn&&(ph==='play'||ph==='bonus')):(ph==='play'&&myTurn&&(v.drawn===null||v.drawn===i)&&okv(f));
     return cardHtml(f,v.side,v.mode==='dos'?(sel.includes(i)?'ok':can?'':'no'):(can?'ok':'no'),`tabindex="0" role="button" onclick="clickCard(${i})" onkeydown="if(event.key==='Enter')clickCard(${i})"`)}).join('')}</div>
   <div class="box row">${EMOS.map(e=>`<button class="sec" style="min-width:44px" onclick="send({t:'emo',e:'${e}'})">${e}</button>`).join('')}${me.emo?`<span style="font-size:1.6rem">${me.emo}</span>`:''}</div>
