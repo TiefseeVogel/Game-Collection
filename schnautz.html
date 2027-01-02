@@ -50,7 +50,7 @@
 #ver{position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--ink);background:var(--bg);padding:0 5px;border-radius:5px;pointer-events:none}
 </style></head><body>
 <div class="page"><a class="backlink" href="index.html">← Startseite</a>
-<div id="app"></div></div><div id="toast" role="status"></div><div id="ver">2027-01-02-12-22</div>
+<div id="app"></div></div><div id="toast" role="status"></div><div id="ver">2027-01-02-12-35</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="netconfig.js"></script>
 <script>
@@ -144,7 +144,7 @@ function act(i,m){
   else if(m.t==='all'){[p.h,G.mid]=[G.mid,p.h];G.neu=[0,1,2];G.push=0;p.act='🔄 alle drei';lg(p.name+' tauscht alle drei Karten')}
   else if(m.t==='push'){G.push++;p.act='👉 schiebt';G.neu=[];lg(p.name+' schiebt');
     if(G.knock<0&&G.push>=living().length)newMid()}
-  else if(m.t==='knock'&&G.knock<0){G.knock=i;p.act='✊ geklopft';G.neu=[];lg(p.name+' klopft: Alle anderen sind noch einmal dran')}
+  else if(m.t==='knock'&&G.knock<0&&p.turns>0){G.knock=i;p.act='✊ geklopft';G.neu=[];lg(p.name+' klopft: Alle anderen sind noch einmal dran')}
   else return;
   p.turns++;if(!instant())advance()}
 
@@ -158,7 +158,7 @@ function botMove(i){
   let best={s:f(p.h),m:{t:'push'}};
   for(let h=0;h<3;h++)for(let m=0;m<3;m++){const s=f(swap1(p.h,h,G.mid[m]));if(s>best.s)best={s,m:{t:'swap',h,m}}}
   const a=pts(G.mid);if((last||a>=25)&&a>best.s)best={s:a,m:{t:'all'}};
-  if(!last&&pts(best.m.t==='swap'?swap1(p.h,best.m.h,G.mid[best.m.m]):p.h)<31){
+  if(!last&&p.turns>0&&pts(best.m.t==='swap'?swap1(p.h,best.m.h,G.mid[best.m.m]):p.h)<31){
     // Ansprüche steigen erst und sinken dann wieder, damit keine Runde endlos dauert
     const t=p.turns,need=(t<=4?23+t*1.5:29-(t-4)*1.5)+(living().length===2?1:0)+Math.random()*2;
     if(now>=need&&(t>6||best.s-now<4))return{t:'knock'}}
@@ -173,7 +173,7 @@ function schedule(){
   timer=setTimeout(()=>{timer=null;autoStep();bcast()},human?1900:700)}
 function mkView(i){const p=G.pl[i],open=G.ph==='end'||G.ph==='over';
   return{ph:G.ph,me:i,code,life:G.life,rnd:G.rnd,h:p.h,mid:G.ph==='deal'?[]:G.mid,neu:G.neu,dealer:G.dealer,cur:G.cur,knock:G.knock,losers:G.losers,why:G.why,win:G.win,log:G.log,
-  pl:G.pl.map(q=>({name:q.name,lives:q.lives,gone:q.gone,bot:q.bot,emo:q.emo,act:q.act,h:open?q.h:[]}))}}
+  pl:G.pl.map(q=>({name:q.name,lives:q.lives,gone:q.gone,bot:q.bot,emo:q.emo,act:q.act,turns:q.turns,h:open?q.h:[]}))}}
 function bcast(){if(!G)return;G.pl.forEach((p,i)=>{const v=mkView(i);if(i===0){view=v;render()}else if(p.conn&&p.conn.open)p.conn.send({t:'st',v})});schedule()}
 
 /* ---------- Netzwerk ---------- */
@@ -235,7 +235,7 @@ const RULES=`<details ontoggle="rulesOpen=this.open"><summary>Regeln</summary>
 <p><b>Ziel:</b> möglichst viele Punkte in einer Farbe. Ass zählt 11, König, Dame, Bube und 10 zählen 10, die anderen ihren Wert. Drei gleiche (zum Beispiel drei Neunen) zählen 30½.</p>
 <p><b>Geben:</b> Der Geber (🃏) schaut sein erstes Päckchen an. Behält er es nicht, kommt es offen in die Mitte und er muss das zweite nehmen.</p>
 <p><b>Dein Zug:</b> eine Karte tauschen, alle drei tauschen, schieben (nichts tun) oder klopfen. Zwei Karten tauschen geht nicht. Schieben alle nacheinander, kommen drei neue Karten in die Mitte.</p>
-<p><b>Klopfen:</b> Alle anderen sind noch einmal dran, dann wird aufgedeckt. Wer am wenigsten hat, verliert ein Leben. Bei Gleichstand trifft es alle mit der niedrigsten Punktzahl.</p>
+<p><b>Klopfen:</b> Geht erst ab deinem zweiten Zug in jeder Runde. Alle anderen sind noch einmal dran, dann wird aufgedeckt. Wer am wenigsten hat, verliert ein Leben. Bei Gleichstand trifft es alle mit der niedrigsten Punktzahl.</p>
 <p><b>Schnautz (31):</b> Ass und zwei Zehner-Karten einer Farbe. Die Runde endet sofort. <b>Feuer</b> (drei Asse): Die Runde endet sofort, und alle anderen verlieren ein Leben.</p>
 <p><b>Schwimmen:</b> Wer kein Leben mehr hat, schwimmt und ist noch dabei. Beim nächsten Verlust ist Schluss. Der Letzte gewinnt.</p></details>`;
 function render(){
@@ -263,15 +263,15 @@ function render(){
     ${l.map(i=>{const p=v.pl[i],x=v.losers.includes(i);return `<div class="res ${x?'lose':''}"><div class="cards">${p.h.map(c=>cardDiv(c,'s')).join('')}</div><div class="who"><b>${esc(p.name)}${i===v.me?' (du)':''}</b><br>${pt(pts(p.h))}${x?'<br>'+(p.lives<0?'💀 ausgeschieden':p.lives===0?'🏊 schwimmt jetzt':'💔 verliert ein Leben'):''}</div></div>`}).join('')}</div>
     <div class="row" style="justify-content:center">${host?(ph==='over'?`<button onclick="send({t:'again'})">Nochmal spielen</button><button class="sec" onclick="send({t:'lobby'})">Zur Lobby</button>`:`<button onclick="send({t:'next'})">Nächste Runde</button>`):'<span class="log">Warte auf den Host …</span>'}</div>`}
   else{
-    const play=mine&&ph==='play',both=selH>=0&&selM>=0;
+    const play=mine&&ph==='play',both=selH>=0&&selM>=0,first=!v.pl[v.me].turns;
     if(ph==='deal')st=mine?'Du gibst. Behältst du dein erstes Päckchen?':`${P(v.cur)} gibt und schaut sich ein Päckchen an …`;
-    else st=mine?(v.knock>=0?'Dein letzter Zug in dieser Runde!':'Tausche, schiebe oder klopfe.'):`${P(v.cur)} ist am Zug …`;
+    else st=mine?(v.knock>=0?'Dein letzter Zug in dieser Runde!':first?'Tausche oder schiebe. Klopfen geht ab deinem zweiten Zug.':'Tausche, schiebe oder klopfe.'):`${P(v.cur)} ist am Zug …`;
     const now=v.h.length?pts(v.h):0;
     body=`${v.knock>=0?`<div class="last">✊ ${v.knock===v.me?'Du hast':P(v.knock)+' hat'} geklopft: letzte Runde!</div>`:''}
     <div class="felt ${play?'mine':''}"><p class="lbl">Mitte</p><div class="cards">${ph==='deal'?back:v.mid.map((c,i)=>play?cardBtn(c,selM===i?'sel':v.neu.includes(i)?'neu':'',selM===i,`setM(${i})`):cardDiv(c,v.neu.includes(i)?'neu':'')).join('')}</div></div>
     ${v.h.length?`<div class="hand"><p class="lbl">Deine Hand: <b>${pt(now)}</b>${both?` → nach dem Tausch <b>${pt(pts(swap1(v.h,selH,v.mid[selM])))}</b>`:''}</p><div class="cards">${v.h.map((c,i)=>play?cardBtn(c,selH===i?'sel':'',selH===i,`setH(${i})`):cardDiv(c)).join('')}</div></div>`:out?'<p class="lbl" style="text-align:center;margin-top:14px">💀 Du bist ausgeschieden und schaust zu.</p>':''}
     ${mine&&ph==='deal'?`<div class="acts"><button onclick="go({t:'keep'})">Behalten</button><button onclick="go({t:'other'})">Anderes nehmen</button></div><p class="small" style="text-align:center">Wenn du das andere nimmst, kommen diese Karten offen in die Mitte. Zurück geht es nicht.</p>`:''}
-    ${play?`<div class="acts"><button class="go" ${both?'':'disabled'} onclick="go({t:'swap',h:${selH},m:${selM}})">1 tauschen</button><button onclick="go({t:'all'})">3 tauschen</button><button onclick="go({t:'push'})">👉 Schieben</button><button ${v.knock>=0?'disabled':''} onclick="go({t:'knock'})">✊ Klopfen</button></div>${both?'':'<p class="small" style="text-align:center">Für einen Tausch eine Karte aus der Mitte und eine aus deiner Hand antippen.</p>'}`:''}`}
+    ${play?`<div class="acts"><button class="go" ${both?'':'disabled'} onclick="go({t:'swap',h:${selH},m:${selM}})">1 tauschen</button><button onclick="go({t:'all'})">3 tauschen</button><button onclick="go({t:'push'})">👉 Schieben</button><button ${v.knock>=0||first?'disabled':''} onclick="go({t:'knock'})">✊ Klopfen</button></div>${both?'':'<p class="small" style="text-align:center">Für einen Tausch eine Karte aus der Mitte und eine aus deiner Hand antippen.</p>'}`:''}`}
   A.innerHTML=`<div class="bar"><b class="gametitle">Schnautz</b><span class="log">Code ${esc(v.code)} · Runde ${v.rnd}</span></div>
   <div class="opps" style="margin-top:12px">${v.pl.map((p,i)=>`<div class="opp ${i===v.cur?'cur':''} ${i===v.knock&&!done?'knock':''} ${p.lives<0?'out':''}"><b>${i===v.me?'Du':esc(p.name)}${p.gone?' (weg)':''}</b><small>${hearts(p.lives)}${i===v.dealer?' <span title="Geber">🃏</span>':''}</small><small>${i===v.cur?'▶ am Zug':esc(p.act)}</small>${p.emo?`<span class="emo">${p.emo}</span>`:''}</div>`).join('')}</div>
   ${done?'':`<div class="turnbar ${mine?'':'wait'}" role="status">${mine?`<b>▶ DU BIST DRAN!</b><br>${st}`:st}</div>`}
