@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schnautz Online</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.page{--page-w:820px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.gametitle{font-size:1.9rem}
+.code.inline{display:inline-block;font-size:2rem;padding:2px 10px 2px 16px}
+.opps{display:flex;gap:8px;flex-wrap:wrap}
+.opp{position:relative;flex:1 1 104px;max-width:200px;background:var(--panel);border:2px solid var(--line);border-radius:var(--r);padding:6px 10px;color:var(--ink);line-height:1.3}
+.opp small{color:var(--muted);display:block;min-height:1.3em}
+.opp.cur{background:var(--ink);color:var(--bg);border-color:var(--ink)}.opp.cur small{color:inherit}
+.opp.out{opacity:.45}
+.opp.knock{border-color:#ffa94a;border-style:dashed}
+.emo{position:absolute;right:-4px;top:-14px;font-size:1.8rem;animation:pop .3s}
+@keyframes pop{from{transform:scale(0)}}
+.turnbar{background:var(--ink);color:var(--bg);font-size:1.35rem;line-height:1.3;text-align:center;padding:10px;border-radius:var(--r);animation:pl 1.2s infinite;margin:12px 0}
+.turnbar.wait{background:var(--panel);color:var(--muted);animation:none;font-size:1rem}
+@keyframes pl{50%{box-shadow:0 0 0 5px #ffa94a}}
+.last{border:2px dashed #ffa94a;color:#ffa94a;border-radius:var(--r);text-align:center;padding:6px;margin:12px 0}
+.felt{background:#183026;border:2px solid var(--line);border-radius:var(--r);padding:10px 8px 14px;text-align:center}
+.felt.mine{border-color:#ffa94a}
+.lbl{color:var(--muted);font-size:.95rem;margin:0 0 8px}
+.cards{display:flex;gap:10px;justify-content:center}
+.hand{margin-top:14px;text-align:center}
+.hand .lbl b{color:var(--ink);font-size:1.25rem}
+.card.cell{position:relative;width:84px;height:120px;padding:0;border-radius:9px;border:2px solid #fff;background:#f8f6ef;color:#17191c;font:700 1.9rem/1.05 Georgia,serif;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 2px 5px #0008;transition:transform .12s}
+.card.cell.red{color:#c3251d}
+.card.cell span{font-size:2.3rem;line-height:1}
+.card.cell:disabled,div.card.cell{cursor:default}
+.card.cell.neu{outline:3px solid #ffa94a;outline-offset:1px}
+.card.cell.sel{transform:translateY(-9px);outline:4px solid var(--focus);outline-offset:1px}
+.card.cell.back{background:repeating-linear-gradient(45deg,#2b5071 0 7px,#22405b 7px 14px)}
+.card.cell.s{width:44px;height:62px;font-size:1.05rem;border-radius:6px}.card.cell.s span{font-size:1.25rem}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px auto;max-width:460px}
+.acts button:not(.cell){padding:12px 6px}
+.acts button.go:not(.cell):not(:disabled){background:var(--ink);color:var(--bg);box-shadow:none}
+.res{display:flex;align-items:center;gap:12px;padding:8px 4px;border-bottom:2px dashed var(--line)}
+.res:last-child{border-bottom:0}
+.res .cards{gap:4px}.res .who{flex:1;line-height:1.3;overflow-wrap:anywhere}
+.res.lose{color:var(--err)}
+.emos{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:14px 0}
+.emos button:not(.cell){padding:6px 9px;font-size:1.35rem;box-shadow:none;border-color:var(--line)}
+.log{color:var(--muted);font-size:.9rem}.log div:last-child{color:var(--ink)}
+#toast{display:none}
+@media(max-width:560px){.opps{gap:5px}.opp{flex-basis:82px;padding:3px 7px;font-size:.92rem}.opp b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.opp small{font-size:.8rem;white-space:nowrap}
+.turnbar{font-size:1.15rem;padding:6px;margin:8px 0}.last{margin:8px 0;padding:3px}.felt{padding:6px 8px 10px}.lbl{margin-bottom:5px}.hand{margin-top:8px}
+.card.cell{width:68px;height:92px;font-size:1.6rem}.card.cell span{font-size:1.9rem}.acts{margin:10px auto;gap:8px}.acts button:not(.cell){padding:9px 4px;letter-spacing:.02em}}
+#ver{position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--ink);background:var(--bg);padding:0 5px;border-radius:5px;pointer-events:none}
+</style></head><body>
+<div class="page"><a class="backlink" href="index.html">← Startseite</a>
+<div id="app"></div></div><div id="toast" role="status"></div><div id="ver">2027-01-02-12-22</div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="netconfig.js"></script>
+<script>
+/* Karte = Zahl 0-31: Farbe = c>>3, Rang = c&7 */
+const SU=['♣','♠','♥','♦'],SN=['Kreuz','Pik','Herz','Karo'],RK=['7','8','9','10','B','D','K','A'],RN=['7','8','9','10','Bube','Dame','König','Ass'],VAL=[7,8,9,10,10,10,10,11];
+const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Komet','Gustav','Lotte','Mops','Otto','Brezel','Horst','Uschi','Klaus-Dieter'];
+const EMOS=['😀','😂','😍','😎','😭','😡','👍','👏','🔥','🤔','💀','🏊'];
+const MIN=2,MAX=8,LIVES=[1,2,3,5];
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',3500)};
+const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v)}catch(e){return ''}};
+const rnd=k=>Math.random()*k|0;
+const pick=a=>a[rnd(a.length)];
+let peer,conn,role,code='',G=null,view=null,timer=null,wasMine=false,myName=store('szName'),selH=-1,selM=-1;
+
+/* ---------- Wertung ---------- */
+function pts(h){
+  if(h.every(c=>(c&7)===(h[0]&7)))return (h[0]&7)===7?33:30.5;
+  const s=[0,0,0,0];h.forEach(c=>s[c>>3]+=VAL[c&7]);return Math.max(...s)}
+const pt=x=>x===33?'Feuer!':x===31?'Schnautz! 31':String(x).replace('.5','½')+' Punkte';
+const swap1=(a,i,x)=>a.map((c,k)=>k===i?x:c);
+
+/* ---------- Host: Spiellogik ---------- */
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
+function hostInit(){G={ph:'lobby',life:3,pl:[mkPl(myName,null,false)],mid:[],deck:[],dis:[],dealer:-1,cur:-1,knock:-1,push:0,neu:[],losers:[],why:'',win:-1,log:[],rnd:0}}
+const mkPl=(name,conn,bot)=>({name,conn,bot,gone:false,h:[],lives:3,turns:0,act:'',emo:''});
+const n=()=>G.pl.length;
+const nm=i=>G.pl[i].name;
+const lg=m=>{G.log.push(m);if(G.log.length>7)G.log.shift()};
+const isAuto=i=>G.pl[i].bot||G.pl[i].gone;
+const alive=i=>G.pl[i].lives>=0; // 0 = schwimmt, -1 = ausgeschieden
+const living=()=>G.pl.map((_,i)=>i).filter(alive);
+const after=i=>{do i=(i+1)%n();while(!alive(i));return i};
+const cn=c=>SU[c>>3]+RK[c&7];
+function emote(p,e){p.emo=e;clearTimeout(p.et);p.et=setTimeout(()=>{p.emo='';bcast()},4000)}
+function startGame(){G.pl.forEach(p=>p.lives=G.life);G.rnd=0;G.log=[];G.win=-1;G.dealer=rnd(n());startRound()}
+function startRound(){
+  G.deck=shuffle([...Array(32).keys()]);G.dis=[];G.rnd++;G.knock=-1;G.push=0;G.neu=[];G.losers=[];G.why='';
+  G.pl.forEach((p,i)=>{p.h=alive(i)?G.deck.splice(-3):[];p.act='';p.turns=0});
+  G.mid=G.deck.splice(-3);G.ph='deal';G.cur=G.dealer;lg('Runde '+G.rnd+': '+nm(G.dealer)+' gibt')}
+/* Wer 31 oder Feuer auf der Hand hat, beendet die Runde sofort */
+function instant(){
+  const l=living(),f=l.find(i=>pts(G.pl[i].h)===33),s=f===undefined?l.find(i=>pts(G.pl[i].h)===31):f;
+  if(s===undefined)return false;
+  endRound(f!==undefined?nm(f)+' hat Feuer (drei Asse)! Alle anderen verlieren ein Leben.':nm(s)+' hat Schnautz (31)!',f);return true}
+function endRound(why,fire){
+  const l=living(),sc=l.map(i=>pts(G.pl[i].h)),min=Math.min(...sc);
+  let lose=fire!==undefined?l.filter(i=>i!==fire):l.filter((_,k)=>sc[k]===min);
+  G.why=why;G.cur=-1;
+  if(lose.length===l.length&&lose.every(i=>G.pl[i].lives===0)){lose=[];G.why+=' Gleichstand: Niemand geht unter, die Runde wird wiederholt.'}
+  G.losers=lose;lg(why);
+  lose.forEach(i=>{const p=G.pl[i];p.lives--;lg(p.name+(p.lives<0?' ist ausgeschieden':p.lives===0?' schwimmt jetzt':' verliert ein Leben'));
+    if(p.bot&&Math.random()<.5)emote(p,pick(['😭','😡','💀']))});
+  const r=living();
+  if(r.length===1){G.win=r[0];G.ph='over';lg(nm(G.win)+' gewinnt das Spiel!')}else G.ph='end'}
+function advance(){
+  const nx=after(G.cur);
+  if(nx===G.knock){endRound(nm(G.knock)+' hatte geklopft, alle decken auf.');return}
+  G.cur=nx;G.pl[nx].act=''}
+function newMid(){
+  if(G.deck.length<3){G.deck=shuffle(G.deck.concat(G.dis));G.dis=[]}
+  // Bei 8 Spielern gibt es ggf. nur wenige Restkarten: dann kommen die alten Mittelkarten mit in den Stapel
+  if(G.deck.length<3){G.deck=shuffle(G.deck.concat(G.mid));G.mid=[]}
+  G.dis.push(...G.mid);G.mid=G.deck.splice(-3);G.neu=[0,1,2];G.push=0;lg('Alle haben geschoben: drei neue Karten in der Mitte')}
+function act(i,m){
+  const p=G.pl[i];if(!p||!m)return;
+  if(m.t==='emo'){if(EMOS.includes(m.e))emote(p,m.e);return}
+  if(i===0){
+    if(G.ph==='lobby'){
+      if(m.t==='addbot')addBot();
+      else if(m.t==='rmbot'){const k=G.pl.map(q=>q.bot).lastIndexOf(true);if(k>0)G.pl.splice(k,1)}
+      else if(m.t==='life'&&LIVES.includes(m.l))G.life=m.l;
+      else if(m.t==='start'&&n()>=MIN)startGame();
+      return}
+    if(m.t==='next'&&G.ph==='end'){G.dealer=after(G.dealer);startRound();return}
+    if(m.t==='again'&&G.ph==='over'){startGame();return}
+    if(m.t==='lobby'&&G.ph==='over'){G.pl=G.pl.filter(q=>!q.gone);G.ph='lobby';return}}
+  if(G.cur!==i)return;
+  if(G.ph==='deal'){
+    if(m.t==='keep')lg(p.name+' behält das erste Päckchen');
+    else if(m.t==='other'){[p.h,G.mid]=[G.mid,p.h];lg(p.name+' nimmt das zweite Päckchen')}
+    else return;
+    G.ph='play';if(!instant())G.cur=after(i);return}
+  if(G.ph!=='play')return;
+  if(m.t==='swap'){
+    if(![0,1,2].includes(m.h)||![0,1,2].includes(m.m))return;
+    const a=p.h[m.h],b=G.mid[m.m];p.h[m.h]=b;G.mid[m.m]=a;G.neu=[m.m];G.push=0;
+    p.act='🔄 '+cn(a)+' → '+cn(b);lg(p.name+' legt '+cn(a)+' und nimmt '+cn(b))}
+  else if(m.t==='all'){[p.h,G.mid]=[G.mid,p.h];G.neu=[0,1,2];G.push=0;p.act='🔄 alle drei';lg(p.name+' tauscht alle drei Karten')}
+  else if(m.t==='push'){G.push++;p.act='👉 schiebt';G.neu=[];lg(p.name+' schiebt');
+    if(G.knock<0&&G.push>=living().length)newMid()}
+  else if(m.t==='knock'&&G.knock<0){G.knock=i;p.act='✊ geklopft';G.neu=[];lg(p.name+' klopft: Alle anderen sind noch einmal dran')}
+  else return;
+  p.turns++;if(!instant())advance()}
+
+/* ---------- Bots: kennen nur ihre Hand und die Mitte ---------- */
+function addBot(){if(n()>=MAX)return;const free=BOTN.filter(x=>!G.pl.some(p=>p.name==='🤖 '+x));G.pl.push(mkPl('🤖 '+pick(free),null,true))}
+/* Aussicht: zwei gleiche Ränge oder zwei hohe Karten einer Farbe sind ausbaufähig */
+function hope(h){const s=pts(h);let b=0;
+  for(let i=0;i<3;i++)for(let j=0;j<i;j++)if((h[i]&7)===(h[j]&7))b=3;return s<27?s+b:s}
+function botMove(i){
+  const p=G.pl[i],now=pts(p.h),last=G.knock>=0,f=last?pts:hope;
+  let best={s:f(p.h),m:{t:'push'}};
+  for(let h=0;h<3;h++)for(let m=0;m<3;m++){const s=f(swap1(p.h,h,G.mid[m]));if(s>best.s)best={s,m:{t:'swap',h,m}}}
+  const a=pts(G.mid);if((last||a>=25)&&a>best.s)best={s:a,m:{t:'all'}};
+  if(!last&&pts(best.m.t==='swap'?swap1(p.h,best.m.h,G.mid[best.m.m]):p.h)<31){
+    // Ansprüche steigen erst und sinken dann wieder, damit keine Runde endlos dauert
+    const t=p.turns,need=(t<=4?23+t*1.5:29-(t-4)*1.5)+(living().length===2?1:0)+Math.random()*2;
+    if(now>=need&&(t>6||best.s-now<4))return{t:'knock'}}
+  return best.m}
+function autoStep(){
+  const i=G.cur;if(i<0||!isAuto(i))return;
+  if(G.ph==='deal'){const s=pts(G.pl[i].h);act(i,{t:s>=19||hope(G.pl[i].h)>=21?'keep':'other'})}
+  else act(i,botMove(i))}
+function schedule(){
+  if(timer||!G||!['deal','play'].includes(G.ph)||!isAuto(G.cur))return;
+  const human=G.pl.some((p,i)=>alive(i)&&!isAuto(i)); // nur noch Bots im Spiel: schneller
+  timer=setTimeout(()=>{timer=null;autoStep();bcast()},human?1900:700)}
+function mkView(i){const p=G.pl[i],open=G.ph==='end'||G.ph==='over';
+  return{ph:G.ph,me:i,code,life:G.life,rnd:G.rnd,h:p.h,mid:G.ph==='deal'?[]:G.mid,neu:G.neu,dealer:G.dealer,cur:G.cur,knock:G.knock,losers:G.losers,why:G.why,win:G.win,log:G.log,
+  pl:G.pl.map(q=>({name:q.name,lives:q.lives,gone:q.gone,bot:q.bot,emo:q.emo,act:q.act,h:open?q.h:[]}))}}
+function bcast(){if(!G)return;G.pl.forEach((p,i)=>{const v=mkView(i);if(i===0){view=v;render()}else if(p.conn&&p.conn.open)p.conn.send({t:'st',v})});schedule()}
+
+/* ---------- Netzwerk ---------- */
+const PRE='schnautz-';
+function readName(){myName=$('#name').value.trim().slice(0,16)||'Spieler';store('szName',myName)}
+function hostStart(){
+  readName();role='host';
+  code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[rnd(24)]).join('');
+  if(peer)peer.destroy();const me=peer=new Peer(PRE+code);
+  me.on('error',e=>{if(e.type==='unavailable-id'&&!G)hostStart();else if(e.type!=='peer-unavailable')toast('Fehler: '+e.type)});
+  me.on('open',()=>{if(!G)hostInit();bcast()});
+  me.on('disconnected',()=>{if(!me.destroyed)try{me.reconnect()}catch(e){}});
+  me.on('connection',c=>{c.on('data',d=>onMsg(c,d));c.on('close',()=>onGone(c))})}
+function onMsg(c,d){
+  if(!G||!d||typeof d!=='object')return;
+  if(d.t==='join'){
+    if(G.pl.some(p=>p.conn===c))return;
+    const nme=String(d.name||'Spieler').slice(0,16);
+    if(G.ph==='lobby'){
+      if(n()>=MAX){c.send({t:'err',m:'Das Spiel ist voll (max. '+MAX+').'});return}
+      let name=nme,k=2;while(G.pl.some(p=>p.name===name))name=nme+' ('+k++ +')';
+      G.pl.push(mkPl(name,c,false));c.send({t:'name',name})}
+    else{const p=G.pl.find(p=>p.gone&&p.name===nme);
+      if(!p){c.send({t:'err',m:'Das Spiel läuft bereits. Zum Wiedereinstieg denselben Namen nutzen.'});return}
+      p.conn=c;p.gone=false;lg(p.name+' ist zurück')}
+    bcast();return}
+  const i=G.pl.findIndex(p=>p.conn===c);if(i<0)return;act(i,d);bcast()}
+function onGone(c){if(!G)return;const i=G.pl.findIndex(p=>p.conn===c);if(i<0)return;
+  if(G.ph==='lobby')G.pl.splice(i,1);else{G.pl[i].gone=true;G.pl[i].conn=null;lg(nm(i)+' ist weg, der Computer übernimmt')}bcast()}
+function joinStart(){
+  code=$('#code').value.toUpperCase().trim();if(code.length!==4){toast('Bitte den 4-stelligen Code eingeben.');return}
+  readName();role='client';if(peer)peer.destroy();const me=peer=new Peer();let tries=0;toast('Verbinde …');
+  const wire=()=>{const c=conn=me.connect(PRE+code,{reliable:true});
+    c.on('open',()=>c.send({t:'join',name:myName}));
+    c.on('data',d=>{if(d.t==='st'){view=d.v;render()}else if(d.t==='name')myName=d.name;else if(d.t==='err')toast(d.m)});
+    c.on('close',()=>{if(c!==conn)return;toast('Verbindung verloren. Mit demselben Namen kannst du wieder beitreten.');view=null;render()})};
+  me.on('error',e=>{if(e.type==='peer-unavailable'&&tries++<4)setTimeout(wire,1500);
+    else toast(e.type==='peer-unavailable'?'Kein Spiel mit diesem Code gefunden. Der Host muss die Seite geöffnet lassen.':'Fehler: '+e.type)});
+  let first=true;me.on('open',()=>{if(first){first=false;wire()}})}
+const send=m=>{if(role==='host'){act(0,m);bcast()}else if(conn&&conn.open)conn.send(m);else toast('Keine Verbindung zum Host.')};
+
+/* ---------- Oberfläche ---------- */
+function share(){const url=location.href.split('#')[0]+'#'+view.code;
+  if(navigator.share)navigator.share({title:'Schnautz',url}).catch(()=>{});
+  else if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>toast('Link kopiert'),()=>toast(url));else toast(url)}
+const emoBar=()=>`<div class="emos" aria-label="Reaktionen">${EMOS.map(e=>`<button onclick="send({t:'emo',e:'${e}'})" aria-label="Mit ${e} reagieren">${e}</button>`).join('')}</div>`;
+const face=c=>`${RK[c&7]}<span>${SU[c>>3]}</span>`;
+const cls=(c,x='')=>`card cell ${c>>4?'red':''} ${x}`;
+const cardDiv=(c,x)=>`<div class="${cls(c,x)}" role="img" aria-label="${SN[c>>3]} ${RN[c&7]}">${face(c)}</div>`;
+const cardBtn=(c,x,on,fn)=>`<button class="${cls(c,x)}" aria-pressed="${on}" aria-label="${SN[c>>3]} ${RN[c&7]}" onclick="${fn}">${face(c)}</button>`;
+const back=`<div class="card cell back" role="img" aria-label="Verdeckte Karte"></div>`.repeat(3);
+const hearts=l=>l<0?'💀 raus':l===0?'🏊 schwimmt':'❤️'.repeat(l);
+function setH(i){selH=selH===i?-1:i;render()}
+function setM(i){selM=selM===i?-1:i;render()}
+function go(m){selH=selM=-1;send(m)}
+let rulesOpen=false;
+const RULES=`<details ontoggle="rulesOpen=this.open"><summary>Regeln</summary>
+<p>2 bis 8 Spieler, Bots zählen mit. Gespielt wird mit 32 Karten (7 bis Ass). Jeder hat drei Karten, drei liegen offen in der Mitte.</p>
+<p><b>Ziel:</b> möglichst viele Punkte in einer Farbe. Ass zählt 11, König, Dame, Bube und 10 zählen 10, die anderen ihren Wert. Drei gleiche (zum Beispiel drei Neunen) zählen 30½.</p>
+<p><b>Geben:</b> Der Geber (🃏) schaut sein erstes Päckchen an. Behält er es nicht, kommt es offen in die Mitte und er muss das zweite nehmen.</p>
+<p><b>Dein Zug:</b> eine Karte tauschen, alle drei tauschen, schieben (nichts tun) oder klopfen. Zwei Karten tauschen geht nicht. Schieben alle nacheinander, kommen drei neue Karten in die Mitte.</p>
+<p><b>Klopfen:</b> Alle anderen sind noch einmal dran, dann wird aufgedeckt. Wer am wenigsten hat, verliert ein Leben. Bei Gleichstand trifft es alle mit der niedrigsten Punktzahl.</p>
+<p><b>Schnautz (31):</b> Ass und zwei Zehner-Karten einer Farbe. Die Runde endet sofort. <b>Feuer</b> (drei Asse): Die Runde endet sofort, und alle anderen verlieren ein Leben.</p>
+<p><b>Schwimmen:</b> Wer kein Leben mehr hat, schwimmt und ist noch dabei. Beim nächsten Verlust ist Schluss. Der Letzte gewinnt.</p></details>`;
+function render(){
+  const A=$('#app'),v=view;
+  if(!v){document.title='Schnautz Online';
+    A.innerHTML=`<h1>Schnautz</h1><p class="sub">Auch bekannt als Schwimmen oder 31</p><div class="box"><label for="name">Dein Name</label><input id="name" maxlength="16" value="${esc(myName)}" placeholder="Name">
+    <div class="row" style="margin-top:14px"><button onclick="hostStart()">Neues Spiel eröffnen</button></div></div>
+    <div class="box"><label for="code">Du hast einen Code bekommen?</label><div class="row"><input id="code" maxlength="4" placeholder="CODE" style="text-transform:uppercase;width:120px" value="${esc(code||(location.hash||'').slice(1,5))}"><button onclick="joinStart()">Beitreten</button></div></div>
+    <div class="box">${RULES}</div>`;return}
+  const P=i=>esc(v.pl[i].name),host=v.me===0,ph=v.ph;
+  if(ph==='lobby'){const c=v.pl.length;wasMine=false;document.title='Schnautz Online';
+    A.innerHTML=`<h1>Schnautz</h1><div class="box"><p>Code zum Beitreten: <b class="code inline">${esc(v.code)}</b></p>
+    <div class="row"><button class="sec" onclick="share()">Link teilen</button></div>
+    <p>Spieler (${c}/${MAX})</p><div class="opps">${v.pl.map((p,i)=>`<div class="opp">${esc(p.name)}${i===v.me?' (du)':''}${p.emo?`<span class="emo">${p.emo}</span>`:''}</div>`).join('')}</div>
+    <p>Leben pro Spieler: ${host?`<select aria-label="Leben pro Spieler" style="width:auto" onchange="send({t:'life',l:+this.value})">${LIVES.map(g=>`<option ${g===v.life?'selected':''}>${g}</option>`).join('')}</select>`:`<b>${v.life}</b>`} <span class="small">(danach schwimmt man noch)</span></p>
+    ${host?`<div class="row"><button class="sec" onclick="send({t:'addbot'})" ${c>=MAX?'disabled':''}>+ Bot</button><button class="sec" onclick="send({t:'rmbot'})" ${v.pl.some(p=>p.bot)?'':'disabled'}>− Bot</button><button onclick="send({t:'start'})" ${c<MIN?'disabled':''}>Spiel starten</button></div>${c<MIN?`<p class="small">Mindestens ${MIN} Spieler. Füge Bots hinzu, wenn du allein bist.</p>`:''}`:'<p class="log">Warte auf den Host …</p>'}</div>${emoBar()}<div class="box">${RULES}</div>`;return}
+  const mine=v.cur===v.me,done=ph==='end'||ph==='over',out=v.pl[v.me].lives<0;
+  if(!mine||ph!=='play')selH=selM=-1;
+  if(mine&&!wasMine&&navigator.vibrate)try{navigator.vibrate(200)}catch(e){}
+  wasMine=mine;document.title=mine?'▶ Du bist dran! – Schnautz':'Schnautz Online';
+  let st='',body='';
+  if(done){
+    const l=v.pl.map((p,i)=>i).filter(i=>v.pl[i].h.length).sort((a,b)=>pts(v.pl[b].h)-pts(v.pl[a].h));
+    body=`<div class="box">${ph==='over'?`<h2 style="text-align:center">🏆 ${v.win===v.me?'Du gewinnst':P(v.win)+' gewinnt'}!</h2>`:''}<p style="text-align:center;font-size:1.2rem">${esc(v.why)}</p>
+    ${l.map(i=>{const p=v.pl[i],x=v.losers.includes(i);return `<div class="res ${x?'lose':''}"><div class="cards">${p.h.map(c=>cardDiv(c,'s')).join('')}</div><div class="who"><b>${esc(p.name)}${i===v.me?' (du)':''}</b><br>${pt(pts(p.h))}${x?'<br>'+(p.lives<0?'💀 ausgeschieden':p.lives===0?'🏊 schwimmt jetzt':'💔 verliert ein Leben'):''}</div></div>`}).join('')}</div>
+    <div class="row" style="justify-content:center">${host?(ph==='over'?`<button onclick="send({t:'again'})">Nochmal spielen</button><button class="sec" onclick="send({t:'lobby'})">Zur Lobby</button>`:`<button onclick="send({t:'next'})">Nächste Runde</button>`):'<span class="log">Warte auf den Host …</span>'}</div>`}
+  else{
+    const play=mine&&ph==='play',both=selH>=0&&selM>=0;
+    if(ph==='deal')st=mine?'Du gibst. Behältst du dein erstes Päckchen?':`${P(v.cur)} gibt und schaut sich ein Päckchen an …`;
+    else st=mine?(v.knock>=0?'Dein letzter Zug in dieser Runde!':'Tausche, schiebe oder klopfe.'):`${P(v.cur)} ist am Zug …`;
+    const now=v.h.length?pts(v.h):0;
+    body=`${v.knock>=0?`<div class="last">✊ ${v.knock===v.me?'Du hast':P(v.knock)+' hat'} geklopft: letzte Runde!</div>`:''}
+    <div class="felt ${play?'mine':''}"><p class="lbl">Mitte</p><div class="cards">${ph==='deal'?back:v.mid.map((c,i)=>play?cardBtn(c,selM===i?'sel':v.neu.includes(i)?'neu':'',selM===i,`setM(${i})`):cardDiv(c,v.neu.includes(i)?'neu':'')).join('')}</div></div>
+    ${v.h.length?`<div class="hand"><p class="lbl">Deine Hand: <b>${pt(now)}</b>${both?` → nach dem Tausch <b>${pt(pts(swap1(v.h,selH,v.mid[selM])))}</b>`:''}</p><div class="cards">${v.h.map((c,i)=>play?cardBtn(c,selH===i?'sel':'',selH===i,`setH(${i})`):cardDiv(c)).join('')}</div></div>`:out?'<p class="lbl" style="text-align:center;margin-top:14px">💀 Du bist ausgeschieden und schaust zu.</p>':''}
+    ${mine&&ph==='deal'?`<div class="acts"><button onclick="go({t:'keep'})">Behalten</button><button onclick="go({t:'other'})">Anderes nehmen</button></div><p class="small" style="text-align:center">Wenn du das andere nimmst, kommen diese Karten offen in die Mitte. Zurück geht es nicht.</p>`:''}
+    ${play?`<div class="acts"><button class="go" ${both?'':'disabled'} onclick="go({t:'swap',h:${selH},m:${selM}})">1 tauschen</button><button onclick="go({t:'all'})">3 tauschen</button><button onclick="go({t:'push'})">👉 Schieben</button><button ${v.knock>=0?'disabled':''} onclick="go({t:'knock'})">✊ Klopfen</button></div>${both?'':'<p class="small" style="text-align:center">Für einen Tausch eine Karte aus der Mitte und eine aus deiner Hand antippen.</p>'}`:''}`}
+  A.innerHTML=`<div class="bar"><b class="gametitle">Schnautz</b><span class="log">Code ${esc(v.code)} · Runde ${v.rnd}</span></div>
+  <div class="opps" style="margin-top:12px">${v.pl.map((p,i)=>`<div class="opp ${i===v.cur?'cur':''} ${i===v.knock&&!done?'knock':''} ${p.lives<0?'out':''}"><b>${i===v.me?'Du':esc(p.name)}${p.gone?' (weg)':''}</b><small>${hearts(p.lives)}${i===v.dealer?' <span title="Geber">🃏</span>':''}</small><small>${i===v.cur?'▶ am Zug':esc(p.act)}</small>${p.emo?`<span class="emo">${p.emo}</span>`:''}</div>`).join('')}</div>
+  ${done?'':`<div class="turnbar ${mine?'':'wait'}" role="status">${mine?`<b>▶ DU BIST DRAN!</b><br>${st}`:st}</div>`}
+  ${body}
+  ${emoBar()}
+  <div class="box log">${v.log.map(l=>`<div>${esc(l)}</div>`).join('')}</div>
+  <div class="box">${RULES}</div>`;
+  if(rulesOpen)A.querySelector('details').open=true;
+}
+render();
+</script></body></html>
