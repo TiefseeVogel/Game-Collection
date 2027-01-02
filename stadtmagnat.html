@@ -15,6 +15,15 @@
 #dice{font-size:3rem;line-height:1}
 .row{margin:8px 0}
 .pl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+#ver{position:fixed;right:max(8px,env(safe-area-inset-right));bottom:max(4px,env(safe-area-inset-bottom));font-size:.7rem;color:var(--muted);pointer-events:none;z-index:40}
+.emos{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:14px 0}
+.emos button{padding:6px 9px;font-size:1.35rem;box-shadow:none;border-color:var(--line);background:var(--panel)}
+.emo{font-size:1.5rem;line-height:1;margin-left:4px;display:inline-block;animation:pop .3s}
+@keyframes pop{from{transform:scale(0)}}
+@media (prefers-reduced-motion:reduce){.emo,#turn.my{animation:none!important}}
+#turn{text-align:center;padding:10px 12px;margin:0 0 8px;border:2px solid var(--line);border-radius:var(--r);color:var(--muted)}
+#turn.my{background:var(--yellow);color:#15171a;border-color:var(--yellow);font-weight:700;font-size:1.25rem;animation:tp 1.2s ease-in-out infinite alternate}
+@keyframes tp{to{box-shadow:0 0 0 5px color-mix(in srgb,var(--yellow) 40%,transparent)}}
 #tr label{display:flex;gap:6px;color:var(--ink)}
 </style></head><body>
 <div class="page"><a class="backlink" href="index.html">← Startseite</a><h1>Stadtmagnat</h1>
@@ -23,8 +32,8 @@
 <div class="row"><button id="mk">Raum erstellen</button></div>
 <div class="row"><input id="code" maxlength="5" placeholder="Raumcode"><button class="sec" id="jn">Beitreten</button></div>
 <div class="msg" id="err"></div></div>
-<div id="game" hidden><div class="pl" id="pls"></div><div id="bd"><div id="mid"></div></div>
-<div id="info" class="box"></div><div id="ctl" class="row"></div><div id="tr" class="box" hidden></div></div></div>
+<div id="game" hidden><div id="turn" role="status" hidden></div><div class="pl" id="pls"></div><div id="bd"><div id="mid"></div></div>
+<div id="info" class="box"></div><div id="ctl" class="row"></div><div id="tr" class="box" hidden></div><div class="emos" id="emos" aria-label="Reaktionen"></div></div></div><div id="ver">2027-01-02-12-26</div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 'use strict';
@@ -62,7 +71,7 @@ if(f.k==='e'||f.k==='g')return card(i);
 if(!'sbw'.includes(f.k))return;
 const o=S.own[x];
 if(o<0){S.st='buy'}
-else if(o!==i&&!S.mo[x]){const r=rent(x,S.dice[0]+S.dice[1]);pay(i,r,o);log(p.n+' zahlt '+r+' € Miete an '+S.pl[o].n)}}
+else if(o!==i&&!S.mo[x]){const r=rent(x,S.dice[0]+S.dice[1]);pay(i,r,o);if(r>=100){botEmo(i,['😭','😡','😱']);botEmo(o,['😂','😎','👍'])}log(p.n+' zahlt '+r+' € Miete an '+S.pl[o].n)}}
 function card(i){const p=S.pl[i],[t,a,v]=CARDS[rnd(CARDS.length)];log('🃏 '+t);
 if(a==='m')v<0?pay(i,-v,-1):p.m+=v;
 if(a==='a')S.pl.forEach((q,j)=>{if(j!==i&&!q.out)v>0?pay(j,v,i):pay(i,-v,j)});
@@ -76,7 +85,7 @@ if(p.jail){
  if(dbl)p.jail=0;else if(p.jail<3){p.jail++;return log(p.n+' bleibt im Gefängnis')}else{pay(i,50,-1);p.jail=0}
 }else if(dbl){if(++S.dbl===3)return jail(i);S.again=true}
 move(i,(p.pos+d[0]+d[1])%40)}
-function next(){S.dbl=0;S.again=false;do S.turn=(S.turn+1)%S.pl.length;while(cur().out);S.st='roll'}
+function next(){S.tn=(S.tn||0)+1;S.dbl=0;S.again=false;do S.turn=(S.turn+1)%S.pl.length;while(cur().out);S.st='roll'}
 function afterBuy(){S.st='end';S.auc=null}
 function aucCheck(){const a=S.auc;a.in=a.in.filter(j=>!S.pl[j].out);if(a.who>=0&&S.pl[a.who].out){a.who=-1;a.bid=0}
 if(a.in.length===0||(a.in.length===1&&a.in[0]===a.who)){
@@ -85,7 +94,7 @@ if(a.in.length===0||(a.in.length===1&&a.in[0]===a.who)){
 function bankrupt(i){const p=S.pl[i],c=p.cred>=0&&!S.pl[p.cred].out&&p.m<0?p.cred:-1;
 F.forEach((f,x)=>{if(S.own[x]!==i)return;const v=S.h[x]*(HC[f.g]||0)/2;S.h[x]=0;S.own[x]=c;if(c>=0)S.pl[c].m+=v;else S.mo[x]=false});
 if(c>=0){S.pl[c].m+=p.m;S.pl[c].free+=p.free}
-p.m=0;p.out=true;S.trade=null;log('💀 '+p.n+' ist bankrott');
+p.m=0;p.out=true;S.trade=null;botEmo(i,['💀','😭']);log('💀 '+p.n+' ist bankrott');
 if(alive().length<2){S.ph='over';return}
 if(S.turn===i){S.auc=null;next()}else if(S.auc)aucCheck()}
 function manage(i,a,x){const f=F[x],p=S.pl[i];if(!f||S.own[x]!==i)return;
@@ -96,7 +105,10 @@ if(a==='mort'&&!S.mo[x]&&!hs.some(h=>h)){S.mo[x]=true;p.m+=f.p/2}
 if(a==='unmort'&&S.mo[x]){const k=Math.ceil(f.p*.55);if(p.m>=k){S.mo[x]=false;p.m-=k}}}
 const tradable=(x,o)=>S.own[x]===o&&!(F[x].k==='s'&&grp(F[x].g).some(j=>S.h[j]));
 function act(i,d){
-if(d.t==='start'){if(i===0&&S.ph!=='play'&&S.pl.length>1){S.pl.forEach(p=>Object.assign(p,{m:1500,pos:0,jail:0,free:0,out:false,cred:-1}));Object.assign(S,{ph:'play',own:Array(40).fill(-1),h:Array(40).fill(0),mo:Array(40).fill(false),turn:0,st:'roll',dice:[1,1],dbl:0,auc:null,trade:null,log:[]})}return}
+if(d.t==='emo'){if(EMOS.includes(d.e))emote(i,d.e);return}
+if(d.t==='addbot'){if(i===0&&S.ph==='lobby'&&S.pl.length<6)S.pl.push(Object.assign(newP(botName()),{bot:true}));return}
+if(d.t==='rmbot'){if(i===0&&S.ph==='lobby')rmBot();return}
+if(d.t==='start'){if(i===0&&S.ph!=='play'&&S.pl.length>1){asked={};S.pl.forEach(p=>Object.assign(p,{m:1500,pos:0,jail:0,free:0,out:false,cred:-1}));Object.assign(S,{ph:'play',own:Array(40).fill(-1),h:Array(40).fill(0),mo:Array(40).fill(false),turn:0,st:'roll',dice:[1,1],dbl:0,auc:null,trade:null,log:[]})}return}
 if(S.ph!=='play')return;
 if(d.t==='kick'){if(i===0&&S.pl[d.j]&&S.pl[d.j].off&&!S.pl[d.j].out){S.pl[d.j].cred=-1;bankrupt(d.j)}return}
 const p=S.pl[i];if(p.out)return;const my=S.turn===i;
@@ -121,8 +133,58 @@ else if(S.st==='buy'){const x=p.pos,c=F[x].p;
 else if(p.jail&&S.st==='roll'&&d.t==='bail'&&p.m>=50){p.m-=50;p.jail=0}
 else if(p.jail&&S.st==='roll'&&d.t==='usefree'&&p.free){p.free--;p.jail=0}
 else if(d.t==='end'&&S.st==='end'&&!alive().some(q=>q.m<0)){S.again&&!p.jail?S.st='roll':next()}}
+/* ---------- Reaktionen ---------- */
+const EMOS=['😂','😎','😭','😡','😱','👍','👏','🎉','💀','🤔'],emoT={};
+function emote(i,e){const p=S.pl[i];p.emo=e;clearTimeout(emoT[i]);emoT[i]=setTimeout(()=>{p.emo='';sync()},4000)}
+function botEmo(i,l){if(S.pl[i]&&S.pl[i].bot&&Math.random()<.5)emote(i,l[rnd(l.length)])}
+/* ---------- Bots (laufen beim Host) ---------- */
+const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Komet','Gustav','Lotte','Mops','Otto','Brezel','Hummel'];
+function botName(){const free=BOTN.filter(x=>!S.pl.some(p=>p.n==='🤖 '+x));return'🤖 '+free[rnd(free.length)]}
+function rmBot(){const k=S.pl.map(p=>!!p.bot).lastIndexOf(true);if(k<0)return;S.pl.splice(k,1);
+const c={};Object.keys(conns).forEach(j=>c[+j>k?j-1:j]=conns[j]);conns=c}
+/* Fehlt Spieler i nur noch Feld x zur ganzen Farbe? */
+const completes=(i,x)=>F[x].k==='s'&&grp(F[x].g).every(j=>j===x||S.own[j]===i);
+const worth=(i,x)=>{const f=F[x];return f.p*(S.mo[x]?.5:1)*(completes(i,x)?2.2:f.k==='b'?1+.15*count(i,'b'):1)};
+/* Was kostet es Spieler i, Feld x an Spieler j abzugeben? */
+const loss=(i,x,j)=>{const f=F[x];return f.p*(S.mo[x]?.5:1)*(f.k==='s'&&full(i,f.g)?3:completes(j,x)?1.8:1.1)};
+function fairTrade(i,t){const g=t.give.reduce((s,x)=>s+worth(i,x),t.gm),l=t.want.reduce((s,x)=>s+loss(i,x,t.from),t.wm);
+return g>=l&&S.pl[i].m-t.wm+t.gm>=(t.wm?50:0)}
+function botRaise(i){const own=F.map((f,x)=>x).filter(x=>S.own[x]===i);
+const open=own.filter(x=>!S.mo[x]&&!(F[x].k==='s'&&grp(F[x].g).some(j=>S.h[j]))).sort((a,b)=>(F[a].k==='s'&&full(i,F[a].g))-(F[b].k==='s'&&full(i,F[b].g))||F[a].p-F[b].p);
+if(open.length)return{t:'mort',x:open[0]};
+const h=own.filter(x=>S.h[x]>0&&S.h[x]===Math.max(...grp(F[x].g).map(j=>S.h[j])));
+return h.length?{t:'sell',x:h[0]}:{t:'quit'}}
+let bidA=null,bidL={},asked={};
+function botBid(i){const a=S.auc,p=S.pl[i];if(bidA!==a){bidA=a;bidL={}}
+if(bidL[i]===undefined)bidL[i]=Math.min(worth(i,a.f)*(.6+Math.random()*.5),p.m-40);
+const room=bidL[i]-a.bid,v=room>=100?50:room>=10?10:room>=1?1:0;return v?{t:'bid',v}:{t:'fold'}}
+function botManage(i){const p=S.pl[i],own=F.map((f,x)=>x).filter(x=>S.own[x]===i);
+const b=own.filter(x=>{const f=F[x];if(f.k!=='s'||!full(i,f.g)||S.h[x]>4)return false;const g=grp(f.g);
+ return!g.some(j=>S.mo[j])&&S.h[x]===Math.min(...g.map(j=>S.h[j]))&&p.m>=HC[f.g]+150}).sort((a,b)=>S.h[a]-S.h[b]||F[b].p-F[a].p);
+if(b.length)return{t:'build',x:b[0]};
+const u=own.filter(x=>S.mo[x]&&p.m>=F[x].p*.55+(F[x].k==='s'&&full(i,F[x].g)?150:400));
+return u.length?{t:'unmort',x:u[0]}:null}
+/* Bietet Geld für die letzte fehlende Straße einer Farbe */
+function botOffer(i){const p=S.pl[i];if(S.trade||Math.random()>.35)return null;
+const c=F.map((f,x)=>x).filter(x=>{const o=S.own[x];return o>=0&&o!==i&&!S.pl[o].out&&completes(i,x)&&tradable(x,o)&&(asked[i+'-'+x]||0)<3});
+if(!c.length)return null;const x=c[rnd(c.length)],k=i+'-'+x,n=asked[k]||0,gm=Math.round(F[x].p*(S.mo[x]?.5:1)*(1.85+n*.3)/10)*10;
+if(p.m<gm+60)return null;asked[k]=n+1;return{t:'offer',to:S.own[x],give:[],want:[x],gm,wm:0}}
+/* Nächste Bot-Aktion: [Spieler, Aktion, Wartezeit] */
+function botNext(){if(!S||S.ph!=='play')return null;const B=i=>S.pl[i].bot&&!S.pl[i].out;
+const neg=S.pl.findIndex((p,i)=>B(i)&&p.m<0);if(neg>=0)return[neg,()=>botRaise(neg),900];
+const t=S.trade;if(t&&B(t.to))return[t.to,()=>({t:fairTrade(t.to,t)?'yes':'no'}),1500];
+const u=S.auc;if(u){const l=u.in.filter(j=>B(j)&&j!==u.who);if(!l.length)return null;const i=l[rnd(l.length)];return[i,()=>botBid(i),900]}
+const i=S.turn,p=S.pl[i];if(!B(i))return null;
+if(S.st==='roll')return[i,()=>{if(t&&t.from===i)return{t:'no'};if(p.jail&&p.free)return{t:'usefree'};if(p.jail&&p.m>=300&&S.own.filter(o=>o<0).length>8)return{t:'bail'};return{t:'roll'}},1300];
+if(S.st==='buy')return[i,()=>{const x=p.pos,c=F[x].p;return p.m>=c+(completes(i,x)?0:80)?{t:'buy'}:{t:'auction'}},1100];
+if(alive().some(q=>q.m<0))return null; // jemand muss erst sein Minus ausgleichen
+return[i,()=>botManage(i)||(p.ot!==S.tn&&(p.ot=S.tn,botOffer(i)))||{t:'end'},1000]}
+let botT=null;
+function botKick(){if(!host||botT||!botNext())return;const n=botNext();
+const watch=S.pl.some(p=>!p.bot&&!p.out);
+botT=setTimeout(()=>{botT=null;const b=botNext();if(b){act(b[0],b[1]());sync()}},watch?n[2]:250)}
 /* ---------- Netzwerk ---------- */
-function sync(){S.pl.forEach((p,i)=>{const c=conns[i];if(c&&c.open)c.send({s:S,me:i})});render()}
+function sync(){S.pl.forEach((p,i)=>{const c=conns[i];if(c&&c.open)c.send({s:S,me:i})});render();botKick()}
 function send(d){if(host){act(0,d);sync()}else if(hc&&hc.open)hc.send(d)}
 function myName(){const n=$('name').value.trim()||'Spieler';try{localStorage.setItem('smName',n)}catch(e){}return n}
 const newP=n=>({n,m:1500,pos:0,jail:0,free:0,out:false,cred:-1,off:false});
@@ -151,10 +213,20 @@ const btn=(t,d,cls='',off=false)=>`<button class="${cls}" data-a='${JSON.stringi
 const dot=i=>`<span class="dot" style="background:${PC[i]}"></span>`;
 function pos(i){return i<11?[11,11-i]:i<21?[21-i,1]:i<31?[1,i-19]:[i-29,11]}
 F.forEach((f,i)=>{const d=document.createElement('div');d.className='f';const[r,c]=pos(i);d.style.gridArea=r+'/'+c;d.onclick=()=>{sel=i;render()};d.id='f'+i;$('bd').appendChild(d)});
+$('emos').innerHTML=EMOS.map(e=>`<button aria-label="Mit ${e} reagieren" data-a='{"t":"emo","e":"${e}"}'>${e}</button>`).join('');
+/* Zeigt deutlich, ob man selbst gerade etwas tun muss */
+function turnBar(){const b=$('turn'),p=S.pl[me],u=S.auc;b.hidden=S.ph!=='play';if(b.hidden)return;let t='',my=true;
+if(p.out){my=false;t='Du bist ausgeschieden'}
+else if(p.m<0)t='⚠️ Du bist im Minus: Geld beschaffen!';
+else if(S.trade&&S.trade.to===me)t='🤝 Du hast ein Angebot bekommen!';
+else if(u){my=u.in.includes(me)&&u.who!==me;t=my?'🔨 Auktion: biete oder passe!':'Auktion läuft …'}
+else if(S.turn===me)t='🎲 Du bist dran!';
+else{my=false;t=esc(S.pl[S.turn].n)+' ist dran …'}
+b.className=my?'my':'';if(b.innerHTML!==t)b.innerHTML=t}
 function render(){if(!S)return;$('start').hidden=true;$('game').hidden=false;
-const lobby=S.ph==='lobby';$('bd').hidden=$('info').hidden=lobby;
-$('pls').innerHTML=(lobby?`<div class="code">${S.code}</div>`:'')+S.pl.map((p,i)=>`<div class="chip ${i===me?'me':''} ${p.out||p.off?'off':''} ${!lobby&&S.turn===i?'turn':''}">${dot(i)}${esc(p.n)}${lobby?'':' <b>'+p.m+' €</b>'}${p.jail?' 🔒':''}${host&&p.off&&!p.out&&!lobby?btn('Entfernen',{t:'kick',j:i},'sec'):''}</div>`).join('');
-if(lobby){$('ctl').innerHTML=host?btn('Spiel starten',{t:'start'},'',S.pl.length<2):'Warte auf den Host …';return}
+const lobby=S.ph==='lobby';turnBar();$('bd').hidden=$('info').hidden=lobby;
+$('pls').innerHTML=(lobby?`<div class="code">${S.code}</div>`:'')+S.pl.map((p,i)=>`<div class="chip ${i===me?'me':''} ${p.out||p.off?'off':''} ${!lobby&&S.turn===i?'turn':''}">${dot(i)}${esc(p.n)}${lobby?'':' <b>'+p.m+' €</b>'}${p.jail?' 🔒':''}${p.emo?`<span class="emo">${p.emo}</span>`:''}${host&&p.off&&!p.out&&!lobby?btn('Entfernen',{t:'kick',j:i},'sec'):''}</div>`).join('');
+if(lobby){$('ctl').innerHTML=host?`<div class="row">${btn('+ Bot',{t:'addbot'},'sec',S.pl.length>5)} ${btn('− Bot',{t:'rmbot'},'sec',!S.pl.some(p=>p.bot))}</div>`+btn('Spiel starten',{t:'start'},'',S.pl.length<2)+(S.pl.length<2?'<p class="small">Füge Bots hinzu oder warte auf Mitspieler (2 bis 6 Spieler).</p>':''):'Warte auf den Host …';return}
 F.forEach((f,i)=>{const e=$('f'+i),o=S.own[i],h=S.h[i];
  e.className='f'+(sel===i?' sel':'');e.title=f.n;
  e.style.boxShadow=o>=0?`inset 0 -4px ${PC[o]}`:'';e.style.opacity=S.mo[i]?.5:1;
