@@ -32,6 +32,22 @@
   .die.roll{animation:shake .4s}
   @keyframes shake{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
   #rollbtn{font-size:1.1rem;padding:14px 22px}
+  .piece.hit{cursor:pointer;border-color:#000;outline:3px solid var(--err);outline-offset:1px;animation:pulse .8s ease-in-out infinite}
+  .backs{display:flex;flex-direction:column;align-items:center;gap:8px;margin:6px 0}
+  .backs button:not(.cell){padding:8px 16px;text-transform:none;letter-spacing:0}
+  .turnbar{display:flex;align-items:center;justify-content:center;min-height:50px;margin:0 0 10px;padding:6px 10px;text-align:center;line-height:1.25;color:var(--muted);background:var(--panel);border:2px solid var(--line);border-radius:var(--r)}
+  .turnbar.mine{color:var(--bg);background:var(--ink);border-color:var(--ink);font-size:1.2rem;font-weight:700;animation:glow 1.2s infinite}
+  @keyframes glow{50%{box-shadow:0 0 0 5px rgba(236,235,230,.3)}}
+  .pl{position:relative}
+  .emo{position:absolute;right:-2px;top:-16px;z-index:5;font-size:1.9rem;line-height:1;animation:pop .3s}
+  @keyframes pop{from{transform:scale(0)}}
+  .emos{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:14px 0}
+  .emos button:not(.cell){min-width:44px;min-height:44px;padding:4px 8px;font-size:1.35rem;line-height:1;box-shadow:none;border-color:var(--line)}
+  .opt{display:flex;align-items:flex-start;gap:12px;margin:0;color:var(--ink);font-size:1rem;cursor:pointer}
+  .opt input{flex:none;width:24px;height:24px;margin:2px 0 0;accent-color:var(--ok)}
+  .opt .small{display:block}
+  .opt input:disabled{opacity:.7}
+  #ver{position:fixed;right:8px;bottom:6px;z-index:40;font-size:.7rem;color:var(--ink);background:var(--bg);padding:0 5px;border-radius:5px;pointer-events:none}
   .msg{text-align:center;min-height:2.6em;font-size:.95rem;color:var(--ink);margin-top:0}
 </style>
 </head>
@@ -70,6 +86,9 @@
     <div class="box">
       <div id="seats"></div>
     </div>
+    <div class="box">
+      <label class="opt"><input type="checkbox" id="optBack"><span><b>Rückwärts schlagen</b><span class="small">Steht ein Gegner genau die gewürfelte Zahl hinter deiner Figur, darfst du rückwärts ziehen und ihn rauswerfen. Nicht über dein eigenes Startfeld zurück und nicht aus dem Ziel heraus.</span></span></label>
+    </div>
     <button id="startGame" style="width:100%">Spiel starten</button>
     <p class="small" id="waitHost" style="text-align:center" hidden>Warte, bis der Host das Spiel startet …</p>
   </div>
@@ -77,12 +96,15 @@
   <!-- Spiel -->
   <div id="game" hidden>
     <div class="players" id="players"></div>
+    <div class="turnbar" id="turnbar" role="status"></div>
     <div class="board" id="board"></div>
     <div class="ctrl">
       <div class="die" id="die">🎲</div>
       <button id="rollbtn">Würfeln</button>
     </div>
+    <div class="backs" id="backs" hidden></div>
     <div class="msg" id="msg"></div>
+    <div class="emos" id="emos" role="group" aria-label="Mit Smiley reagieren"></div>
   </div>
 </div>
 
@@ -95,6 +117,8 @@
   </div>
 </div>
 
+<div id="ver">2027-01-02-13-05</div>
+
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 (function(){
@@ -105,6 +129,9 @@ const COLORS=['#d8372f','#2468c4','#2e9e57','#f2b705'];
 const CNAMES=['Rot','Blau','Grün','Gelb'];
 const TINTS=['#f6c9c8','#c3dcf5','#c9e5ca','#fbf0b0'];
 const PREFIX='mdn-gh-spiel-';
+const EMOS=['😀','😂','😍','😎','😭','😡','👍','👏','🔥','🤔','🎲','💀'];
+const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Komet','Gustav','Lotte','Mops','Otto','Brezel','Horst','Uschi','Klaus-Dieter'];
+const pick=a=>a[Math.floor(Math.random()*a.length)];
 const DICE=['⚀','⚁','⚂','⚃','⚄','⚅'];
 const START=[0,10,20,30];
 const TRACK=[[4,0],[4,1],[4,2],[4,3],[4,4],[3,4],[2,4],[1,4],[0,4],[0,5],[0,6],[1,6],[2,6],[3,6],[4,6],[4,7],[4,8],[4,9],[4,10],[5,10],[6,10],[6,9],[6,8],[6,7],[6,6],[7,6],[8,6],[9,6],[10,6],[10,5],[10,4],[9,4],[8,4],[7,4],[6,4],[6,3],[6,2],[6,1],[6,0],[5,0]];
@@ -117,16 +144,19 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 /* ---------- Netzwerk-/Spielzustand ---------- */
 let peer=null, conn=null, conns=[], isHost=false, mySeat=-1, roomCode='', myName='';
 let S=null;            // Spielzustand (nur Host ist maßgeblich)
-let busy=false, botT=null, lastDice=null;
+let busy=false, botT=null, lastDice=null, emoT=[0,0,0,0];
 
 function newState(hostName){
   return {
     phase:'lobby',
     seats:[{type:'human',name:hostName,connected:true},{type:'empty'},{type:'empty'},{type:'empty'}],
     pieces:[[-1,-1,-1,-1],[-1,-1,-1,-1],[-1,-1,-1,-1],[-1,-1,-1,-1]],
-    turn:0, dice:null, tries:0, legal:[], pending:false, finished:[], msg:'', rollId:0
+    turn:0, dice:null, tries:0, legal:[], pending:false, finished:[], msg:'', rollId:0,
+    back:[], opt:{back:loadBack()}, emo:['','','','']
   };
 }
+
+function loadBack(){ try{ return localStorage.getItem('mdn-back')==='1'; }catch(_){ return false; } }
 
 function toast(t){
   const d=document.createElement('div'); d.className='toast'; d.textContent=t;
@@ -136,7 +166,7 @@ function toast(t){
 /* ---------- Spiellogik (nur Host) ---------- */
 function activeSeats(){ return [0,1,2,3].filter(s=>S.seats[s].type!=='empty'); }
 function botLike(s){ const x=S.seats[s]; return x.type==='bot'||(x.type==='human'&&!x.connected); }
-function pname(s){ const x=S.seats[s]; return x.type==='bot'?'Bot ('+CNAMES[s]+')':(x.name||CNAMES[s]); }
+function pname(s){ const x=S.seats[s]; return (x.type==='bot'?'🤖 ':'')+(x.name||CNAMES[s]); }
 
 function legalMoves(seat,d){
   const ps=S.pieces[seat], moves=[];
@@ -161,6 +191,33 @@ function legalMoves(seat,d){
   }
   return moves;
 }
+/* Option "Rückwärts schlagen": Figuren, die genau d Felder hinter sich einen Gegner haben.
+   Pflichtzüge (Startfeld räumen, mit einer 6 rauskommen) gehen vor. */
+function backMoves(seat,d,legal){
+  if(!S.opt.back) return [];
+  const ps=S.pieces[seat];
+  if(ps.includes(-1)&&legal.length===1&&ps[legal[0]]<=0) return [];
+  return [0,1,2,3].filter(i=>ps[i]<40&&ps[i]-d>=0&&victimAt(seat,ps[i]-d));
+}
+function victimAt(seat,pos){ // gegnerische Figur auf Laufbahn-Position pos (aus Sicht von seat)
+  const a=(START[seat]+pos)%40;
+  for(let q=0;q<4;q++){
+    if(q===seat||S.seats[q].type==='empty') continue;
+    const j=S.pieces[q].findIndex(p=>p>=0&&p<40&&(START[q]+p)%40===a);
+    if(j>=0) return {q:q,j:j};
+  }
+  return null;
+}
+function emote(s,e){
+  if(!S||!EMOS.includes(e)) return;
+  const st=S; st.emo[s]=e; clearTimeout(emoT[s]);
+  emoT[s]=setTimeout(()=>{ if(S===st){ st.emo[s]=''; sync(); } },4000);
+  sync();
+}
+function botFeel(s,list,chance){
+  if(S.seats[s].type!=='bot'||Math.random()>chance) return;
+  const st=S; setTimeout(()=>{ if(S===st) emote(s,pick(list)); },500+Math.random()*700);
+}
 function stuck(seat){
   const ps=S.pieces[seat];
   if(ps.some(p=>p>=0&&p<40)) return false;
@@ -176,8 +233,8 @@ function nextTurn(){
 function doRoll(seat){
   if(!S||S.phase!=='play'||S.turn!==seat||S.dice!==null||busy) return;
   const d=1+Math.floor(Math.random()*6);
-  S.dice=d; S.rollId++; S.legal=legalMoves(seat,d);
-  if(S.legal.length===0){
+  S.dice=d; S.rollId++; S.legal=legalMoves(seat,d); S.back=backMoves(seat,d,S.legal);
+  if(S.legal.length===0&&S.back.length===0){
     busy=true; S.pending=true;
     if(d!==6 && stuck(seat) && S.tries<2){
       S.tries++;
@@ -199,10 +256,17 @@ function doRoll(seat){
   sync(); botMaybe();
 }
 
-function doMove(seat,i){
-  if(!S||S.phase!=='play'||S.turn!==seat||S.dice===null||busy||!S.legal.includes(i)) return;
+function doSkip(seat){ // nur wenn es außer Rückwärtsschlagen keinen Zug gibt
+  if(!S||S.phase!=='play'||S.turn!==seat||S.dice===null||busy||S.legal.length||!S.back.length) return;
+  S.msg=pname(seat)+' bleibt stehen';
+  const six=S.dice===6; S.dice=null; S.back=[];
+  if(six) S.tries=0; else nextTurn();
+  sync(); botMaybe();
+}
+function doMove(seat,i,back){
+  if(!S||S.phase!=='play'||S.turn!==seat||S.dice===null||busy||!(back?S.back:S.legal).includes(i)) return;
   const ps=S.pieces[seat], from=ps[i], d=S.dice;
-  const to=from===-1?0:from+d;
+  const to=from===-1?0:back?from-d:from+d;
   ps[i]=to;
   let hit=null;
   if(to<40){
@@ -212,8 +276,9 @@ function doMove(seat,i){
       S.pieces[q].forEach((p,j)=>{ if(p>=0&&p<40&&(START[q]+p)%40===a){ S.pieces[q][j]=-1; hit=q; } });
     }
   }
-  S.msg=pname(seat)+' zieht Figur '+(i+1)+(hit!==null?' und schmeißt '+pname(hit)+' raus!':'');
-  S.dice=null; S.legal=[];
+  S.msg=pname(seat)+' zieht Figur '+(i+1)+(back?' rückwärts':'')+(hit!==null?' und schmeißt '+pname(hit)+' raus!':'');
+  if(hit!==null){ botFeel(hit,['😭','😡','💀'],.6); botFeel(seat,['😂','😎','🔥'],.4); }
+  S.dice=null; S.legal=[]; S.back=[];
   if(ps.every(p=>p>=40)){ S.finished.push(seat); S.msg+=' 🏁 '+pname(seat)+' ist im Ziel!'; }
   const rest=activeSeats().filter(s=>!S.finished.includes(s));
   if(rest.length<=1){
@@ -226,9 +291,9 @@ function doMove(seat,i){
 }
 
 function botChoose(seat){
-  const d=S.dice; let best=S.legal[0], bs=-1e9;
-  for(const i of S.legal){
-    const from=S.pieces[seat][i], to=from===-1?0:from+d;
+  const d=S.dice; let best=null, bs=-1e9;
+  for(const m of S.legal.map(i=>({i:i,back:false})).concat(S.back.map(i=>({i:i,back:true})))){
+    const from=S.pieces[seat][m.i], to=from===-1?0:m.back?from-d:from+d;
     let sc=to+Math.random()*3;
     if(from===-1) sc+=40;
     if(to>=40) sc+=60;
@@ -242,7 +307,7 @@ function botChoose(seat){
       for(let q=0;q<4;q++){ if(q===seat) continue;
         S.pieces[q].forEach(p=>{ if(p>=0&&p<40){ const diff=(a-(START[q]+p)%40+40)%40; if(diff>=1&&diff<=6) sc+=25; } }); }
     }
-    if(sc>bs){ bs=sc; best=i; }
+    if(sc>bs){ bs=sc; best=m; }
   }
   return best;
 }
@@ -254,7 +319,7 @@ function botMaybe(){
   const wasRoll=(S.dice===null);
   botT=setTimeout(()=>{
     if(!S||S.turn!==t||busy||S.phase!=='play') return;
-    if(S.dice===null) doRoll(t); else doMove(t,botChoose(t));
+    if(S.dice===null) doRoll(t); else { const m=botChoose(t); doMove(t,m.i,m.back); }
   },wasRoll?900:1000);
 }
 
@@ -264,9 +329,16 @@ function sync(){
   if(!isHost) return;
   conns.forEach(c=>{ if(c.open) c.send({t:'state',s:S}); });
 }
+function doAct(seat,kind,i){
+  if(kind==='roll') doRoll(seat);
+  else if(kind==='move') doMove(seat,i|0,false);
+  else if(kind==='back') doMove(seat,i|0,true);
+  else if(kind==='skip') doSkip(seat);
+  else if(kind==='emo') emote(seat,i);
+}
 function act(kind,i){
   if(isHost){
-    if(kind==='roll') doRoll(mySeat); else doMove(mySeat,i);
+    doAct(mySeat,kind,i);
   } else if(conn&&conn.open){
     conn.send({t:kind,i:i});
   }
@@ -312,8 +384,7 @@ function onHostData(c,d){
     return;
   }
   if(c._seat===undefined) return;
-  if(d.t==='roll') doRoll(c._seat);
-  else if(d.t==='move') doMove(c._seat,d.i|0);
+  doAct(c._seat,d.t,d.i);
 }
 function onGuestLeft(c){
   if(c._seat===undefined||!S) return;
@@ -358,7 +429,7 @@ function resetToStart(){
 function show(id){ ['start','lobby','game'].forEach(x=>{ $(x).hidden=(x!==id); }); }
 
 function render(){
-  if(!S){ show('start'); $('over').hidden=true; return; }
+  if(!S){ document.title='Mensch ärgere dich nicht – Multiplayer'; show('start'); $('over').hidden=true; return; }
   if(S.phase==='lobby'){ show('lobby'); $('over').hidden=true; renderLobby(); }
   else { show('game'); renderGame(); }
 }
@@ -368,7 +439,7 @@ function renderLobby(){
   $('seats').innerHTML=S.seats.map((s,i)=>{
     let label, btn='';
     if(s.type==='human') label=esc(s.name)+(i===mySeat?' <span class="small">(du)</span>':'')+(i===0?' <span class="small">· Host</span>':'');
-    else if(s.type==='bot') label='🤖 Bot';
+    else if(s.type==='bot') label=esc(pname(i));
     else label='<span class="small">frei</span>';
     if(isHost&&i>0){
       if(s.type==='empty') btn='<button class="sec" data-bot="add" data-s="'+i+'">+ Bot</button>';
@@ -376,6 +447,7 @@ function renderLobby(){
     }
     return '<div class="seat"><span class="dot" style="background:'+COLORS[i]+'"></span><b>'+CNAMES[i]+'</b><span class="sn">'+label+'</span>'+btn+'</div>';
   }).join('');
+  $('optBack').checked=S.opt.back; $('optBack').disabled=!isHost;
   $('startGame').hidden=!isHost;
   $('startGame').disabled=activeSeats().length<2;
   $('waitHost').hidden=isHost;
@@ -387,7 +459,7 @@ function renderGame(){
     const x=S.seats[s]; const rank=S.finished.indexOf(s);
     const cls='pl'+(S.turn===s&&S.phase==='play'?' turn':'')+(x.type==='human'&&!x.connected?' off':'');
     const done=S.pieces[s].filter(p=>p>=40).length;
-    return '<div class="'+cls+'"><span class="dot" style="background:'+COLORS[s]+'"></span><span class="nm">'+esc(pname(s))+(s===mySeat?' (du)':'')+'</span><span>'+(rank>=0?'🏁 '+(rank+1)+'.':done+'/4')+'</span></div>';
+    return '<div class="'+cls+'"><span class="dot" style="background:'+COLORS[s]+'"></span><span class="nm">'+esc(pname(s))+(s===mySeat?' (du)':'')+'</span><span>'+(rank>=0?'🏁 '+(rank+1)+'.':done+'/4')+'</span>'+(S.emo[s]?'<span class="emo">'+S.emo[s]+'</span>':'')+'</div>';
   }).join('');
 
   // Brett
@@ -409,13 +481,15 @@ function renderGame(){
   }
   let html='';
   const myTurn=S.phase==='play'&&S.turn===mySeat&&S.dice!==null&&!S.pending;
+  const hits=myTurn?S.back.map(i=>({i:i,v:victimAt(mySeat,S.pieces[mySeat][i]-S.dice)})).filter(h=>h.v):[];
   for(let r=0;r<11;r++) for(let c=0;c<11;c++){
     const k=r*11+c, info=cells[k], o=occ[k];
     let style=info&&info.tint?' style="--t:'+info.tint+'"':'';
     let inner='';
     if(o){
-      const can=myTurn&&o.p===mySeat&&S.legal.includes(o.i);
-      inner='<div class="piece p'+o.p+(can?' can':'')+'" data-s="'+o.p+'" data-i="'+o.i+'" style="background:'+COLORS[o.p]+'">'+(o.i+1)+'</div>';
+      const can=myTurn&&o.p===mySeat&&(S.legal.includes(o.i)||S.back.includes(o.i));
+      const h=hits.find(x=>x.v.q===o.p&&x.v.j===o.i);
+      inner='<div class="piece p'+o.p+(can?' can':'')+(h?' hit':'')+'"'+(h?' data-b="'+h.i+'"':'')+' data-s="'+o.p+'" data-i="'+o.i+'" style="background:'+COLORS[o.p]+'">'+(o.i+1)+'</div>';
     }
     html+='<div class="cell '+(info?info.cls:'')+'"'+style+'>'+inner+'</div>';
   }
@@ -435,11 +509,14 @@ function renderGame(){
   $('rollbtn').disabled=!canRoll;
 
   let msg=esc(S.msg||'');
-  if(S.phase==='play'){
-    if(canRoll) msg=(msg?msg+'<br>':'')+'<b>Du bist dran – würfle!</b>';
-    else if(myTurn) msg=(msg?msg+'<br>':'')+'<b>Wähle eine leuchtende Figur.</b>';
-    else if(S.turn!==mySeat) msg=(msg?msg+'<br>':'')+'<span class="small">'+esc(pname(S.turn))+' ist dran …</span>';
-  }
+  const mine=S.phase==='play'&&S.turn===mySeat;
+  $('turnbar').className='turnbar'+(mine?' mine':'');
+  $('turnbar').textContent= S.phase!=='play' ? '' : !mine ? pname(S.turn)+' ist dran …'
+    : '▶ DU BIST DRAN! '+(canRoll?'Würfle!':!myTurn?'':!S.legal.length?'Rückwärts schlagen?':hits.length?'Ziehen oder rückwärts schlagen?':'Wähle eine Figur.');
+  document.title=(mine?'▶ Du bist dran! – ':'')+'Mensch ärgere dich nicht';
+  $('backs').hidden=!hits.length;
+  $('backs').innerHTML=hits.map(h=>'<button data-back="'+h.i+'">◀ Figur '+(h.i+1)+' rückwärts: '+esc(pname(h.v.q))+' rauswerfen</button>').join('')
+    +(hits.length&&!S.legal.length?'<button class="sec" data-skip="1">Stehen bleiben</button>':'');
   $('msg').innerHTML=msg.replace(/\n/g,'<br>').replace(/^(?!<)/,'');
   // Overlay
   if(S.phase==='over'){
@@ -477,13 +554,13 @@ $('copyBtn').onclick=()=>{
 $('seats').onclick=e=>{
   const b=e.target.closest('button[data-bot]'); if(!b||!isHost) return;
   const s=+b.dataset.s;
-  S.seats[s]= b.dataset.bot==='add' ? {type:'bot',name:'Bot',connected:true} : {type:'empty'};
+  S.seats[s]= b.dataset.bot==='add' ? {type:'bot',name:pick(BOTN.filter(n=>!S.seats.some(x=>x.name===n))),connected:true} : {type:'empty'};
   sync();
 };
 $('startGame').onclick=()=>{
   if(!isHost||activeSeats().length<2) return;
   S.phase='play'; S.pieces=[[-1,-1,-1,-1],[-1,-1,-1,-1],[-1,-1,-1,-1],[-1,-1,-1,-1]];
-  S.finished=[]; S.dice=null; S.legal=[]; S.tries=0; S.pending=false; S.rollId=0; busy=false;
+  S.finished=[]; S.dice=null; S.legal=[]; S.back=[]; S.emo=['','','','']; S.tries=0; S.pending=false; S.rollId=0; busy=false;
   S.turn=activeSeats()[0]; S.msg='Das Spiel beginnt! Mit einer 6 kommt eine Figur raus.';
   lastDice=null; sync(); botMaybe();
 };
@@ -494,10 +571,24 @@ $('againBtn').onclick=()=>{
 };
 $('rollbtn').onclick=()=>act('roll');
 $('board').onclick=e=>{
+  const t=e.target.closest('.piece.hit'); if(t){ act('back',+t.dataset.b); return; }
   const p=e.target.closest('.piece.can'); if(!p) return;
   if(+p.dataset.s!==mySeat) return;
-  act('move',+p.dataset.i);
+  const i=+p.dataset.i;
+  act(S.legal.includes(i)?'move':'back',i); // eigene Figur antippen = vorwärts, wenn möglich
 };
+$('backs').onclick=e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.dataset.skip) act('skip'); else act('back',+b.dataset.back);
+};
+$('optBack').onchange=e=>{
+  if(!isHost||!S) return;
+  S.opt.back=e.target.checked;
+  try{ localStorage.setItem('mdn-back',S.opt.back?'1':'0'); }catch(_){}
+  sync();
+};
+$('emos').innerHTML=EMOS.map(e=>'<button class="sec" data-e="'+e+'" aria-label="Mit '+e+' reagieren">'+e+'</button>').join('');
+$('emos').onclick=e=>{ const b=e.target.closest('button'); if(b) act('emo',b.dataset.e); };
 
 try{ const n=localStorage.getItem('mdn-name'); if(n) $('name').value=n; }catch(_){}
 const q=new URLSearchParams(location.search).get('raum');
