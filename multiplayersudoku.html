@@ -32,6 +32,12 @@
 #pad button{padding:10px 0;font-size:1.25rem;position:relative}
 #pad button small{position:absolute;right:4px;bottom:1px;font-size:.55rem;color:var(--muted);font-weight:400}
 .sb{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+#ver{position:fixed;right:max(8px,env(safe-area-inset-right));bottom:max(4px,env(safe-area-inset-bottom));font-size:.7rem;color:var(--muted);pointer-events:none;z-index:40}
+.emos{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:14px 0}
+.emos button{padding:6px 9px;font-size:1.35rem;box-shadow:none;border-color:var(--line);background:var(--panel)}
+.emo{font-size:1.5rem;line-height:1;margin-left:4px;display:inline-block;animation:pop .3s}
+@keyframes pop{from{transform:scale(0)}}
+@media (prefers-reduced-motion:reduce){.emo,#turn.my{animation:none!important}}
 .rank{font-size:1.6rem;text-align:center}
 </style>
 </head>
@@ -61,6 +67,9 @@
     <h3 style="margin:18px 0 0">Spieler</h3>
     <ul class="plist" id="lobby-players"></ul>
     <div id="host-controls">
+      <div class="row"><button class="sec" id="btn-bot">+ Bot</button><button class="sec" id="btn-nobot">− Bot</button></div>
+      <label for="speed">Tempo der Bots</label>
+      <select id="speed"><option value="18">Gemütlich</option><option value="10" selected>Normal</option><option value="5">Schnell</option></select>
       <label for="diff">Schwierigkeit</label>
       <select id="diff"><option value="easy">Leicht</option><option value="medium" selected>Mittel</option><option value="hard">Schwer</option></select>
       <div class="row" style="margin-top:14px"><button id="btn-start">Spiel starten</button></div>
@@ -74,6 +83,8 @@
     <div class="sb" id="scoreboard"></div>
     <div id="board"></div>
     <div id="pad"></div>
+    <p class="small" style="text-align:center;margin:10px 0 0">Alle spielen gleichzeitig: Feld antippen, Zahl wählen.</p>
+    <div class="emos" id="emos" aria-label="Reaktionen"></div>
     <div id="game-msg" class="msg"></div>
   </section>
 </div>
@@ -86,6 +97,8 @@
     <p class="small hidden" id="over-wait" style="text-align:center">Warte auf den Host …</p>
   </div>
 </div>
+
+<div id="ver">2027-01-02-12-26</div>
 
 <script>
 'use strict';
@@ -136,6 +149,42 @@ function generate(diff){
   return { sol, puzzle:p };
 }
 
+/* ---------- Reaktionen ---------- */
+const EMOS=['😂','😎','😭','😡','😱','👍','👏','🎉','💀','🤔'], emoT={};
+function emote(id,e){
+  const p=S.players[id]; if(!p || !EMOS.includes(e)) return;
+  p.emo=e; clearTimeout(emoT[id]); emoT[id]=setTimeout(()=>{ p.emo=''; broadcast(); },4000); broadcast();
+}
+
+/* ---------- Bots (laufen beim Host) ---------- */
+const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Komet','Gustav','Lotte','Mops','Otto','Brezel','Hummel'];
+let botT={}, botNo=0;
+function addBot(){
+  if(S.phase!=='lobby' || Object.keys(S.players).length>=MAX_PLAYERS) return;
+  const free=BOTN.filter(n=>!Object.values(S.players).some(p=>p.name==='🤖 '+n)), id='B'+(++botNo);
+  addPlayer(id,'🤖 '+free[Math.floor(Math.random()*free.length)]); S.players[id].bot=true; broadcast();
+}
+function removeBot(){
+  const id=Object.keys(S.players).filter(k=>S.players[k].bot).pop();
+  if(S.phase==='lobby' && id){ delete S.players[id]; broadcast(); }
+}
+/* Zahl der Möglichkeiten je Feld: Bots lösen zuerst die leichten Felder */
+function options(i){ let n=0; for(let v=1;v<=9;v++) if(ok(S.board,i,v)) n++; return n; }
+function botStep(id){
+  if(S.phase!=='play' || !S.players[id]) return;
+  const free=shuffle(S.board.map((v,i)=>v?-1:i).filter(i=>i>=0)).sort((a,b)=>options(a)-options(b));
+  const i=free[Math.floor(Math.random()*Math.min(3,free.length))];
+  const wrong=Math.random()<.07;
+  const v=wrong ? 1+(solution[i]+Math.floor(Math.random()*8))%9 : solution[i];
+  applyMove(id,i,v);
+  if(Math.random()<.08) emote(id, wrong ? '😭' : EMOS[Math.floor(Math.random()*2)]);
+  botPlan(id);
+}
+function botPlan(id){
+  clearTimeout(botT[id]);
+  botT[id]=setTimeout(()=>botStep(id), (+$('speed').value||10)*1000*(.5+Math.random()));
+}
+
 /* ---------- Host-Logik ---------- */
 function pub(){ return { phase:S.phase, code:S.code, players:S.players, puzzle:S.puzzle, board:S.board, owner:S.owner }; }
 function broadcast(){
@@ -158,6 +207,7 @@ function startGame(){
     S.phase = 'play'; selected = -1;
     $('btn-start').disabled = false; $('btn-start').textContent = 'Spiel starten';
     broadcast();
+    Object.keys(S.players).filter(id=>S.players[id].bot).forEach(botPlan);
   }, 30);
 }
 function applyMove(pid, i, v){
@@ -183,6 +233,8 @@ function hostOnConnection(c){
       broadcast();
     } else if(d.t==='move'){
       applyMove(c.peer, d.i|0, d.v|0);
+    } else if(d.t==='emo'){
+      emote(c.peer, d.e);
     }
   });
   c.on('close', () => {
@@ -287,12 +339,14 @@ function render(){
     $('host-controls').classList.toggle('hidden', !isHost);
     $('wait-host').classList.toggle('hidden', isHost);
     $('btn-start').disabled = false;
+    $('btn-bot').disabled = Object.keys(S.players).length>=MAX_PLAYERS;
+    $('btn-nobot').disabled = !Object.values(S.players).some(p=>p.bot);
     return;
   }
   show('s-game');
   // Scoreboard
   $('scoreboard').innerHTML = sortedPlayers().map(([id,p])=>
-    `<div class="chip ${id===myId?'me':''} ${p.online?'':'off'}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)} <b>${p.score}</b></div>`).join('');
+    `<div class="chip ${id===myId?'me':''} ${p.online?'':'off'}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)} <b>${p.score}</b>${p.emo?`<span class="emo">${p.emo}</span>`:''}</div>`).join('');
   // Grid
   const sv = selected>=0 ? S.board[selected] : 0;
   const sr = selected>=0 ? Math.floor(selected/9) : -1, sc = selected>=0 ? selected%9 : -1;
@@ -332,6 +386,13 @@ function render(){
 /* ---------- Events ---------- */
 $('btn-create').onclick=createRoom;
 $('btn-join').onclick=joinRoom;
+$('btn-bot').onclick=()=>{ if(isHost) addBot(); };
+$('btn-nobot').onclick=()=>{ if(isHost) removeBot(); };
+$('emos').innerHTML=EMOS.map(e=>`<button type="button" aria-label="Mit ${e} reagieren">${e}</button>`).join('');
+$('emos').onclick=ev=>{
+  const b=ev.target.closest('button'); if(!b) return;
+  if(isHost) emote('H',b.textContent); else if(hostConn && hostConn.open) hostConn.send({t:'emo',e:b.textContent});
+};
 $('btn-start').onclick=()=>{ if(isHost) startGame(); };
 $('btn-again').onclick=()=>{ if(isHost){ S.phase='lobby'; broadcast(); } };
 $('btn-copy').onclick=()=>{
