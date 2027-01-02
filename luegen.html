@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lügen Online</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.page{--page-w:820px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.gametitle{font-size:1.9rem}
+.code.inline{display:inline-block;font-size:2rem;padding:2px 10px 2px 16px}
+.opps{display:flex;gap:8px;flex-wrap:wrap}
+.opp{position:relative;flex:1 1 104px;max-width:200px;background:var(--panel);border:2px solid var(--line);border-radius:var(--r);padding:6px 10px;color:var(--ink);line-height:1.3}
+.opp b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opp small{color:var(--muted);display:block;min-height:1.3em;white-space:nowrap}
+.opp.cur{background:var(--ink);color:var(--bg);border-color:var(--ink)}.opp.cur small{color:inherit}
+.opp.few{border-color:#ffa94a;border-style:dashed}
+.emo{position:absolute;right:-4px;top:-14px;font-size:1.8rem;animation:pop .3s}
+@keyframes pop{from{transform:scale(0)}}
+.turnbar{background:var(--ink);color:var(--bg);font-size:1.35rem;line-height:1.3;text-align:center;padding:10px;border-radius:var(--r);animation:pl 1.2s infinite;margin:12px 0}
+.turnbar.wait{background:var(--panel);color:var(--muted);animation:none;font-size:1rem}
+@keyframes pl{50%{box-shadow:0 0 0 5px #ffa94a}}
+.felt{background:#183026;border:2px solid var(--line);border-radius:var(--r);padding:10px 8px 14px;text-align:center;min-height:168px}
+.felt.mine{border-color:#ffa94a}
+.felt p{margin:0 0 8px}
+.claim{font-family:var(--title);font-size:2rem;line-height:1.1;text-transform:uppercase}
+.cards{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.pile{display:flex;justify-content:center;height:66px;padding-left:30px}
+.pile .card.cell{margin-left:-30px}
+.verdict{font-family:var(--title);font-size:2.3rem;line-height:1.1;text-transform:uppercase;animation:pop .3s}
+.verdict.lie{color:var(--err)}.verdict.true{color:var(--ok)}
+.hand{margin-top:14px;text-align:center}
+.lbl{color:var(--muted);font-size:.95rem;margin:0 0 10px}.lbl b{color:var(--ink);font-size:1.15rem}
+.card.cell{width:52px;height:74px;padding:0;border-radius:7px;border:2px solid #fff;background:#f8f6ef;color:#17191c;font:700 1.25rem/1.05 Georgia,serif;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 2px 5px #0008;transition:transform .12s}
+.card.cell.red{color:#c3251d}
+.card.cell span{font-size:1.45rem;line-height:1}
+div.card.cell{cursor:default}
+.card.cell.fit{outline:3px solid #ffa94a}
+.card.cell.sel{transform:translateY(-7px);outline:4px solid var(--focus)}
+.card.cell.back{width:44px;height:62px;flex:none;background:repeating-linear-gradient(45deg,#2b5071 0 7px,#22405b 7px 14px)}
+.ranks{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 10px}
+.ranks button:not(.cell){min-width:44px;min-height:44px;padding:6px 8px;font-size:1.15rem;box-shadow:none;border-color:var(--line)}
+.ranks button[aria-pressed="true"]:not(.cell){background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px auto 0;max-width:460px}
+.acts.one{grid-template-columns:1fr}
+.acts button:not(.cell){padding:12px 6px}
+.acts button.go:not(.cell):not(:disabled){background:var(--ink);color:var(--bg);box-shadow:none}
+.acts button.liar:not(.cell){background:#5a2622;border-color:var(--err);color:#fff;box-shadow:none}
+.note{min-height:1.4em;margin:8px 0 0;text-align:center}
+.emos{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:14px 0}
+.emos button:not(.cell){padding:6px 9px;font-size:1.35rem;box-shadow:none;border-color:var(--line)}
+.log{color:var(--muted);font-size:.9rem}.log div:last-child{color:var(--ink)}
+#toast{display:none}
+@media(max-width:560px){.opps{gap:5px}.opp{flex-basis:82px;padding:3px 7px;font-size:.92rem}.opp small{font-size:.8rem}
+.turnbar{font-size:1.15rem;padding:6px;margin:8px 0}.cards{gap:6px}.hand .card.cell{width:46px;height:66px}.acts button:not(.cell){letter-spacing:.02em}}
+#ver{position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--ink);background:var(--bg);padding:0 5px;border-radius:5px;pointer-events:none}
+</style></head><body>
+<div class="page"><a class="backlink" href="index.html">← Startseite</a>
+<div id="app"></div></div><div id="toast" role="status"></div><div id="ver">2027-01-02-12-26</div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="netconfig.js"></script>
+<script>
+/* Karte = Zahl 0-51: Rang = c>>2 (0 = Zwei … 12 = Ass), Farbe = c&3 */
+const SU=['♣','♠','♥','♦'],SN=['Kreuz','Pik','Herz','Karo'];
+const RK=['2','3','4','5','6','7','8','9','10','B','D','K','A'],RN=['2','3','4','5','6','7','8','9','10','Bube','Dame','König','Ass'];
+const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Komet','Gustav','Lotte','Mops','Otto','Brezel','Horst','Uschi','Klaus-Dieter'];
+const EMOS=['😀','😂','😍','😎','😭','😡','👍','👏','🔥','🤔','🤥','🤫'];
+const MIN=2,MAX=8,MAXLAY=3;
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',3500)};
+const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v)}catch(e){return ''}};
+const rnd=k=>Math.random()*k|0;
+const pick=a=>a[rnd(a.length)];
+let peer,conn,role,code='',G=null,view=null,timer=null,wasMine=false,myName=store('lgName'),sel=[],selR=-1;
+
+/* ---------- Host: Spiellogik ---------- */
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
+function hostInit(){G={ph:'lobby',pl:[mkPl(myName,null,false)],pile:[],rank:-1,last:null,claims:0,rev:null,gone:[],low:5,rest:0,cur:-1,start:-1,win:-1,log:[],rnd:0}}
+const mkPl=(name,conn,bot)=>({name,conn,bot,gone:false,h:[],own:0,wins:0,act:'',emo:''});
+const n=()=>G.pl.length;
+const nm=i=>G.pl[i].name;
+const lg=m=>{G.log.push(m);if(G.log.length>7)G.log.shift()};
+const isAuto=i=>G.pl[i].bot||G.pl[i].gone;
+const after=i=>(i+1)%n();
+const say=(k,r)=>k+' × '+RN[r];
+function emote(p,e){p.emo=e;clearTimeout(p.et);p.et=setTimeout(()=>{p.emo='';bcast()},4000)}
+function startGame(){
+  G.low=n()>4?0:5; // bis 4 Spieler ab der 7, sonst alle 52 Karten
+  const d=shuffle([...Array(52).keys()].filter(c=>c>>2>=G.low));
+  G.pl.forEach(p=>{p.h=[];p.act='';p.own=0});
+  // Zu zweit bleibt ein Teil verdeckt liegen, sonst wüsste jeder genau, was der andere hat
+  if(n()===2)G.pl.forEach(p=>p.h=d.splice(-10));else for(let i=0;d.length;i=after(i))G.pl[i].h.push(d.pop());
+  G.rest=d.length;G.gone=[];G.win=-1;G.rev=null;G.log=[];G.rnd++;newPile();
+  G.start=G.start<0||G.start>=n()?rnd(n()):after(G.start);G.cur=G.start;G.ph='play';
+  lg('Runde '+G.rnd+': '+nm(G.cur)+' fängt an');G.pl.forEach((_,i)=>quads(i))}
+function newPile(){G.pile=[];G.rank=-1;G.last=null;G.claims=0;G.pl.forEach(p=>{p.own=0;p.act=''})}
+/* Alle vier Karten eines Rangs auf der Hand: sie sind aus dem Spiel */
+function quads(i){const p=G.pl[i];
+  for(let r=G.low;r<13;r++)if(p.h.filter(c=>c>>2===r).length===4){p.h=p.h.filter(c=>c>>2!==r);G.gone.push(r);lg(p.name+' legt alle vier ab: '+RN[r]+' ist aus dem Spiel')}}
+function winRound(i){G.win=i;G.pl[i].wins++;G.cur=-1;G.ph='over';lg(nm(i)+' gewinnt die Runde!')}
+function reveal(by){
+  const l=G.last,lie=l.cards.some(c=>c>>2!==G.rank);
+  G.rev={by,who:l.who,cards:l.cards,rank:G.rank,lie};G.ph='rev';G.cur=-1;
+  lg((by<0?'Letzte Karten von '+nm(l.who):nm(by)+' zweifelt '+nm(l.who)+' an')+': '+(lie?'gelogen!':'die Wahrheit!'));
+  const a=G.pl[l.who],b=by<0?null:G.pl[by];
+  if(a.bot&&Math.random()<.6)emote(a,lie?pick(['🤥','😭','😡']):pick(['😂','😎']));
+  if(b&&b.bot&&Math.random()<.5)emote(b,lie?pick(['😂','😎','🔥']):pick(['😭','😡','🤔']))}
+function resolve(){
+  const r=G.rev;G.rev=null;G.ph='play';
+  if(!r.lie&&r.by<0){winRound(r.who);return}
+  const t=r.lie?r.who:r.by,k=G.pile.length;G.pl[t].h.push(...G.pile);newPile();
+  lg(nm(t)+' nimmt den Stapel ('+k+(k===1?' Karte)':' Karten)'));
+  G.cur=r.lie?(r.by<0?after(r.who):r.by):after(r.by);
+  quads(t);if(!G.pl[t].h.length)winRound(t)}
+function act(i,m){
+  const p=G.pl[i];if(!p||!m)return;
+  if(m.t==='emo'){if(EMOS.includes(m.e))emote(p,m.e);return}
+  if(i===0){
+    if(G.ph==='lobby'){
+      if(m.t==='addbot')addBot();
+      else if(m.t==='rmbot'){const k=G.pl.map(q=>q.bot).lastIndexOf(true);if(k>0)G.pl.splice(k,1)}
+      else if(m.t==='start'&&n()>=MIN)startGame();
+      return}
+    if(m.t==='again'&&G.ph==='over'){startGame();return}
+    if(m.t==='lobby'&&G.ph==='over'){G.pl=G.pl.filter(q=>!q.gone);G.pl.forEach(q=>q.wins=0);G.rnd=0;G.ph='lobby';return}}
+  if(G.ph!=='play'||G.cur!==i)return;
+  if(m.t==='doubt'&&G.last){reveal(i);return}
+  if(m.t!=='lay'||!Array.isArray(m.c))return;
+  const c=m.c,k=c.length;
+  if(k<1||k>MAXLAY||new Set(c).size!==k||!c.every(x=>p.h.includes(x)))return;
+  if(G.rank<0){if(!Number.isInteger(m.r)||m.r<G.low||m.r>12||G.gone.includes(m.r))return;G.rank=m.r}
+  p.h=p.h.filter(x=>!c.includes(x));G.pile.push(...c);G.claims+=k;p.own+=c.filter(x=>x>>2===G.rank).length;
+  G.last={who:i,cards:c};p.act=say(k,G.rank);lg(p.name+' legt '+p.act);
+  if(!p.h.length)reveal(-1);else G.cur=after(i)}
+
+/* ---------- Bots: kennen nur ihre Hand, ihre eigenen Karten im Stapel und die Ansagen ---------- */
+function addBot(){if(n()>=MAX)return;const free=BOTN.filter(x=>!G.pl.some(p=>p.name==='🤖 '+x));G.pl.push(mkPl('🤖 '+pick(free),null,true))}
+const cnt=h=>{const c={};h.forEach(x=>c[x>>2]=(c[x>>2]||0)+1);return c};
+/* Karten, die man am liebsten heimlich loswird: einzelne zuerst */
+const junk=(h,r)=>{const c=cnt(h);return shuffle(h.filter(x=>x>>2!==r)).sort((a,b)=>c[a>>2]-c[b>>2])};
+function botDoubt(p){
+  const r=G.rank,k=G.last.cards.length,mine=p.own+p.h.filter(c=>c>>2===r).length,left=4-mine;
+  if(k>left)return 1;
+  let q=.06+.12*(k-1)+.1*mine;
+  if(G.claims-p.own>left)q+=.22;                     // insgesamt wurde schon zu viel angesagt
+  if(G.pl[G.last.who].h.length<=2)q+=.25;
+  if(mine===p.own)q+=.1;                             // müsste selbst lügen
+  return q}
+function botMove(i){
+  const p=G.pl[i],h=p.h;
+  if(G.rank<0){
+    const c=cnt(h),rs=Object.keys(c).map(Number).sort((a,b)=>c[b]-c[a]||Math.random()-.5),r=rs[0];
+    if(rs.length===1)return{t:'lay',c:h.slice(0,MAXLAY),r};
+    if(Math.random()<.15&&h.length>2){const x=junk(h,r)[0];return{t:'lay',c:[x],r}}
+    const lay=h.filter(x=>x>>2===r).slice(0,MAXLAY);
+    if(lay.length<MAXLAY&&h.length>lay.length+1&&Math.random()<.2)lay.push(junk(h,r)[0]);
+    return{t:'lay',c:lay,r}}
+  const r=G.rank,t=h.filter(x=>x>>2===r);
+  if(t.length===h.length&&t.length<=MAXLAY)return{t:'lay',c:t}; // ehrlich fertig
+  if(Math.random()<botDoubt(p))return{t:'doubt'};
+  if(t.length){const lay=t.slice(0,MAXLAY);
+    if(lay.length<MAXLAY&&h.length>lay.length+1&&Math.random()<.22)lay.push(junk(h,r)[0]);
+    return{t:'lay',c:lay}}
+  if(h.length===1)return{t:'doubt'};                 // die letzte Karte wird immer aufgedeckt
+  return{t:'lay',c:junk(h,r).slice(0,h.length>4&&Math.random()<.3?2:1)}}
+function autoStep(){const i=G.cur;if(i>=0&&isAuto(i))act(i,botMove(i))}
+function schedule(){
+  if(timer||!G)return;
+  if(G.ph==='rev')timer=setTimeout(()=>{timer=null;if(G.ph==='rev')resolve();bcast()},4200);
+  else if(G.ph==='play'&&isAuto(G.cur))timer=setTimeout(()=>{timer=null;if(G.ph==='play')autoStep();bcast()},1800+rnd(900))}
+function mkView(i){const p=G.pl[i];
+  return{ph:G.ph,me:i,code,rnd:G.rnd,h:[...p.h].sort((a,b)=>a-b),pile:G.pile.length,rank:G.rank,low:G.low,rest:G.rest,gone:G.gone,cur:G.cur,win:G.win,log:G.log,rev:G.rev,
+  last:G.last&&{who:G.last.who,k:G.last.cards.length},
+  pl:G.pl.map(q=>({name:q.name,n:q.h.length,wins:q.wins,gone:q.gone,bot:q.bot,emo:q.emo,act:q.act}))}}
+function bcast(){if(!G)return;G.pl.forEach((p,i)=>{const v=mkView(i);if(i===0){view=v;render()}else if(p.conn&&p.conn.open)p.conn.send({t:'st',v})});schedule()}
+
+/* ---------- Netzwerk ---------- */
+const PRE='luegen-';
+function readName(){myName=$('#name').value.trim().slice(0,16)||'Spieler';store('lgName',myName)}
+function hostStart(){
+  readName();role='host';
+  code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[rnd(24)]).join('');
+  if(peer)peer.destroy();const me=peer=new Peer(PRE+code);
+  me.on('error',e=>{if(e.type==='unavailable-id'&&!G)hostStart();else if(e.type!=='peer-unavailable')toast('Fehler: '+e.type)});
+  me.on('open',()=>{if(!G)hostInit();bcast()});
+  me.on('disconnected',()=>{if(!me.destroyed)try{me.reconnect()}catch(e){}});
+  me.on('connection',c=>{c.on('data',d=>onMsg(c,d));c.on('close',()=>onGone(c))})}
+function onMsg(c,d){
+  if(!G||!d||typeof d!=='object')return;
+  if(d.t==='join'){
+    if(G.pl.some(p=>p.conn===c))return;
+    const nme=String(d.name||'Spieler').slice(0,16);
+    if(G.ph==='lobby'){
+      if(n()>=MAX){c.send({t:'err',m:'Das Spiel ist voll (max. '+MAX+').'});return}
+      let name=nme,k=2;while(G.pl.some(p=>p.name===name))name=nme+' ('+k++ +')';
+      G.pl.push(mkPl(name,c,false));c.send({t:'name',name})}
+    else{const p=G.pl.find(p=>p.gone&&p.name===nme);
+      if(!p){c.send({t:'err',m:'Das Spiel läuft bereits. Zum Wiedereinstieg denselben Namen nutzen.'});return}
+      p.conn=c;p.gone=false;lg(p.name+' ist zurück')}
+    bcast();return}
+  const i=G.pl.findIndex(p=>p.conn===c);if(i<0)return;act(i,d);bcast()}
+function onGone(c){if(!G)return;const i=G.pl.findIndex(p=>p.conn===c);if(i<0)return;
+  if(G.ph==='lobby')G.pl.splice(i,1);else{G.pl[i].gone=true;G.pl[i].conn=null;lg(nm(i)+' ist weg, der Computer übernimmt')}bcast()}
+function joinStart(){
+  code=$('#code').value.toUpperCase().trim();if(code.length!==4){toast('Bitte den 4-stelligen Code eingeben.');return}
+  readName();role='client';if(peer)peer.destroy();const me=peer=new Peer();let tries=0;toast('Verbinde …');
+  const wire=()=>{const c=conn=me.connect(PRE+code,{reliable:true});
+    c.on('open',()=>c.send({t:'join',name:myName}));
+    c.on('data',d=>{if(d.t==='st'){view=d.v;render()}else if(d.t==='name')myName=d.name;else if(d.t==='err')toast(d.m)});
+    c.on('close',()=>{if(c!==conn)return;toast('Verbindung verloren. Mit demselben Namen kannst du wieder beitreten.');view=null;render()})};
+  me.on('error',e=>{if(e.type==='peer-unavailable'&&tries++<4)setTimeout(wire,1500);
+    else toast(e.type==='peer-unavailable'?'Kein Spiel mit diesem Code gefunden. Der Host muss die Seite geöffnet lassen.':'Fehler: '+e.type)});
+  let first=true;me.on('open',()=>{if(first){first=false;wire()}})}
+const send=m=>{if(role==='host'){act(0,m);bcast()}else if(conn&&conn.open)conn.send(m);else toast('Keine Verbindung zum Host.')};
+
+/* ---------- Oberfläche ---------- */
+function share(){const url=location.href.split('#')[0]+'#'+view.code;
+  if(navigator.share)navigator.share({title:'Lügen',url}).catch(()=>{});
+  else if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>toast('Link kopiert'),()=>toast(url));else toast(url)}
+const emoBar=()=>`<div class="emos" aria-label="Reaktionen">${EMOS.map(e=>`<button onclick="send({t:'emo',e:'${e}'})" aria-label="Mit ${e} reagieren">${e}</button>`).join('')}</div>`;
+const face=c=>`${RK[c>>2]}<span>${SU[c&3]}</span>`;
+const cls=(c,x='')=>`card cell ${(c&3)>1?'red':''} ${x}`;
+const lblOf=c=>SN[c&3]+' '+RN[c>>2];
+const cardDiv=(c,x)=>`<div class="${cls(c,x)}" role="img" aria-label="${lblOf(c)}">${face(c)}</div>`;
+const cardsN=k=>k+(k===1?' Karte':' Karten');
+function tap(c){if(sel.includes(c))sel=sel.filter(x=>x!==c);else if(sel.length>=MAXLAY){toast('Höchstens '+MAXLAY+' Karten auf einmal.');return}else sel.push(c);render()}
+function setR(r){selR=r;render()}
+/* Ohne eigene Wahl wird der Rang der ersten angetippten Karte angesagt */
+const sayR=()=>view.rank>=0?view.rank:selR>=0?selR:sel.length?sel[0]>>2:-1;
+function lay(){const c=sel,r=sayR();if(!c.length||r<0)return;if(role!=='host'&&!(conn&&conn.open)){toast('Keine Verbindung zum Host.');return}sel=[];selR=-1;send({t:'lay',c,r})}
+let rulesOpen=false;
+const RULES=`<details ontoggle="rulesOpen=this.open"><summary>Regeln</summary>
+<p>2 bis 8 Spieler, Bots zählen mit. Bis 4 Spieler wird mit 32 Karten gespielt (7 bis Ass), ab 5 Spielern mit 52. Zu zweit bekommt jeder 10 Karten, der Rest bleibt verdeckt liegen.</p>
+<p><b>Ziel:</b> als Erster alle Karten loswerden.</p>
+<p><b>Legen:</b> Wer anfängt, legt 1 bis 3 Karten verdeckt ab und sagt an, was es sein soll, zum Beispiel „2 × Bube“. Alle danach müssen denselben Rang ansagen. Ob das stimmt, weiß nur, wer gelegt hat.</p>
+<p><b>Anzweifeln:</b> Bist du dran, kannst du statt zu legen „Lüge!“ rufen. Dann werden die zuletzt gelegten Karten aufgedeckt. War mindestens eine falsch, nimmt der Lügner den ganzen Stapel und du fängst neu an. War alles richtig, nimmst du den Stapel und der Nächste fängt an.</p>
+<p><b>Vier Gleiche:</b> Hast du alle vier Karten eines Rangs auf der Hand, kommen sie automatisch aus dem Spiel. Dieser Rang kann nicht mehr angesagt werden.</p>
+<p><b>Letzte Karten:</b> Sie werden immer aufgedeckt. Stimmen sie, hast du gewonnen. Waren sie gelogen, nimmst du den Stapel.</p></details>`;
+function render(){
+  const A=$('#app'),v=view;
+  if(!v){document.title='Lügen Online';
+    A.innerHTML=`<h1>Lügen</h1><p class="sub">Karten verdeckt ablegen, bluffen und Lügner erwischen</p><div class="box"><label for="name">Dein Name</label><input id="name" maxlength="16" value="${esc(myName)}" placeholder="Name">
+    <div class="row" style="margin-top:14px"><button onclick="hostStart()">Neues Spiel eröffnen</button></div></div>
+    <div class="box"><label for="code">Du hast einen Code bekommen?</label><div class="row"><input id="code" maxlength="4" placeholder="CODE" style="text-transform:uppercase;width:120px" value="${esc(code||(location.hash||'').slice(1,5))}"><button onclick="joinStart()">Beitreten</button></div></div>
+    <div class="box">${RULES}</div>`;return}
+  const P=i=>esc(v.pl[i].name),host=v.me===0,ph=v.ph;
+  if(ph==='lobby'){const c=v.pl.length;wasMine=false;sel=[];document.title='Lügen Online';
+    A.innerHTML=`<h1>Lügen</h1><div class="box"><p>Code zum Beitreten: <b class="code inline">${esc(v.code)}</b></p>
+    <div class="row"><button class="sec" onclick="share()">Link teilen</button></div>
+    <p>Spieler (${c}/${MAX})</p><div class="opps">${v.pl.map((p,i)=>`<div class="opp"><b>${esc(p.name)}${i===v.me?' (du)':''}</b>${p.emo?`<span class="emo">${p.emo}</span>`:''}</div>`).join('')}</div>
+    ${host?`<div class="row" style="margin-top:14px"><button class="sec" onclick="send({t:'addbot'})" ${c>=MAX?'disabled':''}>+ Bot</button><button class="sec" onclick="send({t:'rmbot'})" ${v.pl.some(p=>p.bot)?'':'disabled'}>− Bot</button><button onclick="send({t:'start'})" ${c<MIN?'disabled':''}>Spiel starten</button></div><p class="small">${c<MIN?`Mindestens ${MIN} Spieler. Füge Bots hinzu, wenn du allein bist.`:'Am meisten Spaß macht es ab 3 Spielern.'}</p>`:'<p class="log">Warte auf den Host …</p>'}</div>${emoBar()}<div class="box">${RULES}</div>`;return}
+  const mine=ph==='play'&&v.cur===v.me,over=ph==='over';
+  sel=sel.filter(c=>v.h.includes(c));if(v.rank>=0||v.gone.includes(selR))selR=-1;
+  if(mine&&!wasMine&&navigator.vibrate)try{navigator.vibrate(200)}catch(e){}
+  wasMine=mine;document.title=mine?'▶ Du bist dran! – Lügen':'Lügen Online';
+  const who=(i,du,er)=>i===v.me?du:P(i)+' '+er;
+  let st='',body='';
+  if(over){
+    const l=v.pl.map((p,i)=>i).sort((a,b)=>(b===v.win)-(a===v.win)||v.pl[a].n-v.pl[b].n);
+    body=`<div class="box" style="margin-top:14px"><h2 style="text-align:center">🏆 ${who(v.win,'Du gewinnst','gewinnt')}!</h2>
+    <ul class="plist">${l.map(i=>`<li><span style="flex:1;overflow-wrap:anywhere"><b>${P(i)}${i===v.me?' (du)':''}</b><br><span class="small">${i===v.win?'alle Karten weg':'noch '+cardsN(v.pl[i].n)}</span></span><span>🏆 ${v.pl[i].wins}</span></li>`).join('')}</ul></div>
+    <div class="row" style="justify-content:center">${host?`<button onclick="send({t:'again'})">Nächste Runde</button><button class="sec" onclick="send({t:'lobby'})">Zur Lobby</button>`:'<span class="log">Warte auf den Host …</span>'}</div>`}
+  else{
+    const r=sayR(),x=v.rev;let felt;
+    if(x){
+      const t=x.lie?x.who:x.by;
+      st=x.by<0?`${who(x.who,'Du hast','hat')} die letzten Karten gelegt …`:`${who(x.by,'Du zweifelst','zweifelt')} ${x.who===v.me?'dich':P(x.who)} an!`;
+      felt=`<p>Ansage: <b>${say(x.cards.length,x.rank)}</b></p><div class="cards">${x.cards.map(c=>cardDiv(c,c>>2===x.rank?'':'fit')).join('')}</div>
+      <div class="verdict ${x.lie?'lie':'true'}" style="margin-top:8px">${x.lie?'Gelogen!':'Die Wahrheit!'}</div>
+      <p style="margin:0">${t<0?who(x.who,'Du bist','ist')+' alle Karten los!':who(t,'Du nimmst','nimmt')+' den Stapel ('+cardsN(v.pile)+')'}</p>`}
+    else{
+      st=mine?(v.last?`Lege ${RN[v.rank]} oder zweifle ${P(v.last.who)} an.`:'Lege 1 bis 3 Karten und sag an, was es ist.'):`${P(v.cur)} ist am Zug …`;
+      felt=v.last?`<p>${who(v.last.who,'Du sagst','sagt')}:</p><p class="claim">${say(v.last.k,v.rank)}</p><div class="pile">${'<div class="card cell back"></div>'.repeat(Math.min(v.pile,7))}</div><p class="small" style="margin:8px 0 0">${cardsN(v.pile)} im Stapel</p>`
+        :`<p class="claim" style="margin-top:36px">Stapel leer</p><p>${who(v.cur,'Du darfst','darf')} einen Rang ansagen</p>`}
+    const ok=sel.length&&r>=0&&!v.gone.includes(r),lie=ok&&sel.some(c=>c>>2!==r);
+    const ranks=[];for(let k=v.low;k<13;k++)if(!v.gone.includes(k))ranks.push(k);
+    body=`<div class="felt ${mine?'mine':''}">${felt}</div>
+    ${mine?`${v.last?'':`<p class="lbl" style="text-align:center;margin:12px 0 6px">Was sagst du an?</p><div class="ranks">${ranks.map(k=>`<button aria-pressed="${k===r}" aria-label="${RN[k]} ansagen" onclick="setR(${k})">${RK[k]}</button>`).join('')}</div>`}
+    <div class="acts ${v.last?'':'one'}"><button class="go" ${ok?'':'disabled'} onclick="lay()">${ok?say(sel.length,r)+' legen':'Karten legen'}</button>${v.last?`<button class="liar" onclick="sel=[];send({t:'doubt'})">🤥 Lüge!</button>`:''}</div>
+    <p class="small note">${ok?(lie?'🤫 Das ist gelogen.':'😇 Das ist die Wahrheit.')+(sel.length===v.h.length?' Deine letzten Karten werden aufgedeckt!':''):'Tippe unten 1 bis 3 Karten an.'}</p>`:''}
+    <div class="hand"><p class="lbl">Deine Hand: <b>${cardsN(v.h.length)}</b></p><div class="cards">${v.h.map(c=>{const s=sel.includes(c);return `<button class="${cls(c,s?'sel':v.rank>=0&&!x&&c>>2===v.rank?'fit':'')}" aria-pressed="${s}" aria-label="${lblOf(c)}" onclick="tap(${c})">${face(c)}</button>`}).join('')}</div></div>
+    ${v.gone.length||v.rest?`<p class="small" style="text-align:center">${v.gone.length?'Aus dem Spiel: '+v.gone.map(k=>RN[k]).join(', ')+'. ':''}${v.rest?v.rest+' Karten liegen verdeckt daneben.':''}</p>`:''}`}
+  A.innerHTML=`<div class="bar"><b class="gametitle">Lügen</b><span class="log">Code ${esc(v.code)} · Runde ${v.rnd}</span></div>
+  <div class="opps" style="margin-top:12px">${v.pl.map((p,i)=>`<div class="opp ${i===v.cur?'cur':''} ${p.n<=2&&!over?'few':''}"><b>${i===v.me?'Du':esc(p.name)}${p.gone?' (weg)':''}</b><small>🂠 ${p.n}${p.wins?' · 🏆 '+p.wins:''}</small><small>${i===v.cur?'▶ am Zug':esc(p.act)}</small>${p.emo?`<span class="emo">${p.emo}</span>`:''}</div>`).join('')}</div>
+  ${over?'':`<div class="turnbar ${mine?'':'wait'}" role="status">${mine?`<b>▶ DU BIST DRAN!</b><br>${st}`:st}</div>`}
+  ${body}
+  ${emoBar()}
+  <div class="box log">${v.log.map(l=>`<div>${esc(l)}</div>`).join('')}</div>
+  <div class="box">${RULES}</div>`;
+  if(rulesOpen)A.querySelector('details').open=true;
+}
+render();
+</script></body></html>
