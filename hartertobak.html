@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harter Tobak Online</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.page{--page-w:980px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.gametitle{font-size:1.9rem}
+.code.inline{display:inline-block;font-size:2rem;padding:2px 10px 2px 16px}
+.opps{display:flex;gap:8px;flex-wrap:wrap}
+.opp{position:relative;background:var(--panel);border:2px solid var(--line);border-radius:var(--r);padding:8px 12px;min-width:104px;color:var(--ink);text-align:left}
+.opp small{color:var(--muted);display:block}
+.opp.cur{background:var(--ink);color:var(--bg);border-color:var(--ink)}.opp.cur small{color:inherit}
+.opp.vic{border-color:var(--err);border-style:dashed}
+.emo{position:absolute;right:-6px;top:-14px;font-size:1.8rem;animation:pop .3s}
+@keyframes pop{from{transform:scale(0)}}
+.turnbar{background:var(--ink);color:var(--bg);font-size:1.35rem;text-align:center;padding:10px;border-radius:var(--r);animation:pl 1.2s infinite;margin:12px 0}
+.turnbar.wait{background:var(--panel);color:var(--muted);animation:none;font-size:1rem}
+@keyframes pl{50%{box-shadow:0 0 0 5px #ffa94a}}
+/* Karten: schwarz = Lückentext, orange = Lückenfüller, weiß = Strafe */
+.kb,.ko,.kw{border-radius:10px;padding:14px;line-height:1.3;font-size:1.05rem;overflow-wrap:anywhere}
+.kb{background:#050607;color:#fff;border:2px solid #fff}
+.ko{background:#ff9a2e;color:#1b1204;border:2px solid #ffc88c}
+.kw{background:#f5f4ef;color:#17191c;border:2px solid #fff}
+.kb mark{background:none;color:#ffa94a;border-bottom:2px solid #ffa94a}
+.kb.big{font-size:1.4rem;padding:20px;margin:12px auto;max-width:620px;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}
+.grid.wide{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+button.kb:not(.cell),button.ko:not(.cell){text-transform:none;letter-spacing:0;text-align:left;box-shadow:none;border-radius:10px;padding:14px;font-size:1.05rem;min-height:84px}
+button.kb:not(.cell){background:#050607;color:#fff}
+button.ko:not(.cell){background:#ff9a2e;color:#1b1204;border-color:#ffc88c}
+button.ko:not(.cell):hover:not(:disabled){background:#ffb057}
+button.ko.blank:not(.cell){background:var(--bg);color:#ffa94a;border:2px dashed #ffa94a}
+button.ko.blank:not(.cell):hover:not(:disabled){background:#2a2219}
+button.kb.sel:not(.cell),button.ko.sel:not(.cell),button.opp.sel:not(.cell){outline:4px solid var(--focus);outline-offset:2px}
+button.opp:not(.cell){border-radius:var(--r);box-shadow:none;text-transform:none;letter-spacing:0;border-color:var(--ink)}
+.kb.win{outline:4px solid #ffa94a}
+.kb .by{display:block;margin-top:8px;font-size:.9rem;color:#c3c5c8}
+.kb.hid{opacity:.55;text-align:center}
+.emos{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:14px 0}
+.emos button:not(.cell){padding:6px 9px;font-size:1.35rem;box-shadow:none;border-color:var(--line)}
+.log{color:var(--muted);font-size:.9rem}.log div:last-child{color:var(--ink)}
+textarea{width:100%;min-height:120px;padding:10px 12px;font:inherit;color:var(--ink);background:var(--bg);border:2px solid var(--line-strong);border-radius:var(--r)}
+#toast{display:none}
+#ver{position:fixed;right:8px;bottom:6px;font-size:.7rem;color:var(--ink);background:var(--bg);padding:0 5px;border-radius:5px;pointer-events:none}
+</style></head><body>
+<div class="page wide"><a class="backlink" href="index.html">← Startseite</a>
+<div id="app"></div></div><div id="toast" role="status"></div><div id="ver">2027-01-02-12-15</div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="netconfig.js"></script>
+<script>
+/* ---------- Karten (eigene Texte) ----------
+   ___ = Lücke, {N} = Name des Opfers.
+   Die Lückenfüller sind weiblich, sächlich oder Mehrzahl, damit Nominativ und Akkusativ gleich klingen. */
+const BLACK=`{N}, du siehst aus wie ___.
+{N}, du bist ungefähr so nützlich wie ___.
+{N}, du hast weniger Charisma als ___.
+{N}, dein Lebenslauf liest sich wie ___.
+{N}, wenn du lachst, klingt das wie ___.
+{N}, du tanzt wie ___.
+{N}, dein Gesicht erinnert mich an ___.
+{N}, im Bett bist du wie ___.
+{N}, deine Eltern wollten eigentlich nur ___.
+{N}, für dein Dating-Profil empfehle ich als Foto ___.
+{N}, dein Ex hat dich eingetauscht gegen ___.
+{N}, auf deinem Grabstein sieht man später nur ___.
+{N}, deine Frisur? Ich dachte, das wäre ___.
+{N}, selbst deine Oma mag lieber ___.
+{N}, dein Kochtalent reicht gerade so für ___.
+{N}, du singst wie ___.
+{N}, dein Körpergeruch ist wie ___ im Hochsommer.
+{N}, dein Chef hält dich für ___.
+{N}, dein Spitzname in der Schule war „___“.
+{N}, andere haben Ausstrahlung. Du hast ___.
+{N}, als Superheld hättest du genau eine Waffe: ___.
+{N}, dein Kleidungsstil schreit ganz laut: „___!“
+{N}, wenn du einen Raum betrittst, denken alle an ___.
+{N}, deine Persönlichkeit hat so viel Tiefe wie ___.
+{N}, dein Therapeut braucht inzwischen selbst ___.
+{N}, du küsst wie ___.
+{N}, statt Gehirn hast du ___.
+{N}, bei deiner Geburt sagte die Hebamme: „Oh, ___!“
+{N}, dein größter Erfolg im Leben war bisher ___.
+{N}, dein Humor ist wie ___: Keiner hat darum gebeten.
+{N}, deine Wohnung riecht wie ___.
+{N}, für ein Date mit dir verlange ich mindestens ___.
+{N}, du fährst Auto wie ___.
+{N}, ohne Filter siehst du aus wie ___.
+{N}, dein Suchverlauf enthält auffällig oft „___“.
+{N}, deine Freunde behalten dich nur wegen einer Sache: ___.
+{N}, auf einer Skala von eins bis zehn bist du ___.
+{N}, ich hätte heute lieber eingeladen: ___.
+{N}, deine Stimme am Morgen ist wie ___.
+{N}, als Haustier hättest du höchstens ___ verdient.
+{N}, dein Selbstbewusstsein steht auf wackligen Beinen, wie ___.
+{N}, du bist der lebende Beweis für ___.
+{N}, mein Beileid an alle, die dich nackt sehen. Ich stelle mir vor: ___.
+{N}, du bringst zur Party immer nur eins mit: ___.
+{N}, im Zoo hielten sie dich für ___.
+{N}, dein WLAN-Name sollte „___“ heißen.
+{N}, im Horoskop steht für dich heute: ___.
+{N}, dein Händedruck fühlt sich an wie ___.
+{N}, beim Arzt stand in deiner Akte nur: „___“.
+{N}, dein Intimleben lässt sich zusammenfassen als ___.
+{N}, du hast die Eleganz und Anmut von früher verloren. Übrig blieb ___.
+{N}, du verdienst im Leben nur das Beste. Bekommen wirst du ___.`.split('\n');
+const ORANGE=`eine nasse Socke
+drei kalte Pommes
+ein geplatztes Würstchen
+eine beleidigte Leberwurst
+ein überfahrenes Croissant
+eine Tupperdose ohne Deckel
+eine Waschmaschine im Schleudergang
+ein einsames Brusthaar
+eine abgelaufene Mettwurst
+ein Dixi-Klo nach drei Tagen Festival
+eine Steuererklärung auf Klopapier
+ein Meerschweinchen mit Burnout
+zwei linke Hände und kein Plan
+eine Taube mit nur einem Bein
+eine Bahnhofstoilette um vier Uhr früh
+eine Kartoffel mit Perücke
+ein schlecht gelauntes Lama
+eine Gurke mit Komplexen
+eine Packung Discounter-Toast
+ein Faxgerät mit Papierstau
+eine Familienpackung Selbstmitleid
+eine Darmspiegelung ohne Vorwarnung
+eine Hüpfburg ohne Luft
+eine rostige Gießkanne
+ein halb aufgetautes Hähnchen
+die letzte Scheibe Käse mit Rand
+eine Sprachnachricht von elf Minuten
+ein Arschgeweih aus dem Jahr 2003
+eine gebrauchte Zahnbürste
+eine Wanderniere auf Abwegen
+ein ausgelutschtes Kaugummi
+eine Windows-Fehlermeldung
+eine explodierte Mikrowellenlasagne
+ein Achselhaar im Kartoffelsalat
+Crocs mit weißen Socken
+Schnitzelreste vom Vortag
+ein trauriges Luftballontier
+eine Nacktschnecke auf Salz
+eine Hämorrhoide mit Eigenleben
+ein Gebiss im Wasserglas
+ein Toupet im Gegenwind
+eine Seniorenkaffeefahrt mit Heizdeckenverkauf
+drei Wochen ohne Dusche
+ein bisschen Würde, bitte
+ein Rentnerpaar am Buffet
+eine Schulaufführung mit Blockflöten
+das WLAN der Deutschen Bahn
+eine Zwiebel mit Gefühlen
+eine Flasche warmes Bier
+ein Abo fürs Fitnessstudio, nie benutzt
+ein Kamel mit Mundgeruch
+das hässliche Entlein ohne Happy End
+ein Walross beim Yoga
+eine Ziege auf Klassenfahrt
+ein IKEA-Regal mit übrigen Schrauben
+eine Fleischwurst im Negligé
+ein Klo ohne Klopapier
+Fußpilz in Herzform
+Nasenhaare bis zum Kinn
+eine Selbsthilfegruppe
+ein Glas lauwarme Gurkenbrühe
+eine Flasche Kräuterschnaps zum Frühstück
+ein Einhorn vom Flohmarkt
+ein Passfoto mit Doppelkinn
+eine Warteschleife mit Panflöte
+eine Raufasertapete
+ein Blind Date mit der eigenen Cousine
+Gruppenkuscheln in der Sauna
+eine Prostata mit Meinung
+eine Unterhose mit Bremsspur
+ein Kondom mit Ablaufdatum 1998
+ein Vorspiel von vierzig Sekunden
+eine Schaufensterpuppe ohne Kopf
+ein Handtuch auf der Poolliege
+eine Kreisliga-Niederlage mit 0 zu 17
+ein Navi ohne Orientierung
+ein stilles Wasser ohne Wasser
+eine Hüftprothese mit Rallyestreifen
+ein Schlagerkonzert ohne Alkohol
+eine Dose Ravioli, kalt
+ein Gruppenfoto mit geschlossenen Augen
+eine Kuh auf Glatteis
+eine Motivationsrede vom Finanzamt
+eine Fettabsaugung im Hinterhof
+eine Ohrfeige mit Anlauf
+minus vier
+eine Warnung der Stiftung Warentest
+eine Mandarine mit Kernen
+ein peinliches Schweigen
+ein lauwarmes Mettbrötchen
+eine Verwarnung vom Ordnungsamt
+eine Schnapsidee von zwei Besoffenen
+Mundgeruch mit Echo
+eine Axt im Walde
+eine zu enge Radlerhose
+eine Klobürste im Dauereinsatz
+ein Sofa vom Sperrmüll
+eine Runde Mitleid
+ein Gesicht wie drei Tage Regenwetter
+eine Blasenentzündung am Ballermann
+ein kaputtes Furzkissen
+eine Duftkerze Marke Hallenbad
+ein Aquarium ohne Fische
+zehn Kilo Gehacktes
+eine Mülltonne in Flammen
+ein Reh im Scheinwerferlicht
+eine Gebrauchsanweisung auf Finnisch
+ein Erbsenhirn in Dosen
+eine schlechte Kopie von Onkel Horst
+ein Stück Seife aus dem Hallenbad
+eine gerissene Hose beim Bücken
+Flatulenzen im Fahrstuhl
+zwei Waschbären in der Biotonne
+Knutschflecken von Tante Gisela
+ein Häufchen Elend
+eine Achselhöhle im Juli
+ein Brötchen von vorgestern
+eine Polonaise ins Krankenhaus
+das Kleingedruckte
+ein Handyvideo im Hochformat
+eine Mücke im Schlafzimmer
+ein Bällebad voller Windeln
+Filzläuse mit Wohnberechtigungsschein
+eine Midlife-Crisis mit Cabrio
+ein Solarium mit Wackelkontakt`.split('\n');
+const WHITE=`Mache dem Gewinner drei ehrliche Komplimente.
+Sprich bis zum Ende der nächsten Runde nur in Reimen.
+Rede bis zur nächsten Runde von dir in der dritten Person.
+Erzähle deine peinlichste Geschichte aus der Schulzeit.
+Singe den Refrain deines Lieblingslieds.
+Imitiere einen Mitspieler, bis jemand errät, wer es ist.
+Halte eine 30-Sekunden-Lobrede auf Toastbrot.
+Beende jeden Satz bis zur nächsten Runde mit „Euer Gnaden“.
+Mache zehn Kniebeugen und zähle laut mit.
+Erzähle einen Witz. Lacht keiner, erzähle noch einen.
+Flüstere bis zum Ende der nächsten Runde.
+Mache ein Tiergeräusch, das die anderen aussuchen.
+Halte eine Dankesrede, als hättest du gerade gewonnen.
+Stehe bis zur nächsten Runde auf einem Bein.
+Beschreibe deinen Tag wie ein Fußballkommentator.
+Die Gruppe gibt dir einen Spitznamen. Er gilt bis zum Spielende.
+Zeige deinen besten Tanzschritt.
+Sage das Alphabet rückwärts auf, so weit du kommst.`.split('\n');
+const BOTN=['Fuchs','Blitz','Pixel','Nudel','Keks','Rakete','Waschbär','Mondlicht','Turbo','Zimt','Pinguin','Funke','Wolke','Tiger','Maus','Komet','Gustav','Lotte','Mops','Otto','Brezel','Horst','Uschi','Klaus-Dieter'];
+const EMOS=['😀','😂','😍','😎','😭','😡','👍','👏','🔥','🤔','💀','🤮'];
+const MIN=3,MAX=8,HB=3,HO=5,GOALS=[3,5,7,10],FREE={0:'aus',1:'1-mal pro Spiel',3:'3-mal pro Spiel',99:'jede Runde'},FMAX=80;
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',3500)};
+const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v)}catch(e){return ''}};
+const rnd=k=>Math.random()*k|0;
+const pick=a=>a[rnd(a.length)];
+let peer,conn,role,code='',G=null,view=null,timer=null,wasMine=false,myName=store('htName'),selB=-1,selP=-1,selO=-1,freeTxt='',speak=store('htSpeak')==='1',spoken='';
+
+/* ---------- Host: Spiellogik ---------- */
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
+function parseOwn(t){const b=[],o=[];String(t).split('\n').map(s=>s.trim().slice(0,160)).filter(Boolean).forEach(s=>/_{2,}/.test(s)?b.push(s.replace(/_{2,}/g,'___')):o.push(s));return{b,o}}
+function hostInit(){G={ph:'lobby',goal:5,free:99,pl:[mkPl(myName,null,false)],own:parseOwn(store('htOwn')),boss:-1,vic:-1,black:'',plays:[],shown:0,duel:false,votes:{},win:-1,lose:-1,pen:'',log:[],rnd:0}}
+const mkPl=(name,conn,bot)=>({name,conn,bot,gone:false,b:[],o:[],score:0,duel:true,free:0,emo:''});
+const n=()=>G.pl.length;
+const nm=i=>G.pl[i].name;
+const lg=m=>{G.log.push(m);if(G.log.length>7)G.log.shift()};
+const isAuto=i=>G.pl[i].bot||G.pl[i].gone;
+function draw(k){const d=G[k];if(!d.length){const s=G['dis'+k];G['dis'+k]=[];d.push(...shuffle(s))}return d.pop()}
+function startGame(){
+  G.B=shuffle([...new Set([...BLACK,...G.own.b])]);G.O=shuffle([...new Set([...ORANGE,...G.own.o])]);G.W=shuffle(WHITE.slice());G.disB=[];G.disO=[];G.disW=[];
+  G.pl.forEach(p=>{p.b=[];p.o=[];p.score=0;p.duel=true;p.free=G.free});G.rnd=0;G.log=[];G.boss=rnd(n());startRound()}
+function startRound(){
+  G.pl.forEach(p=>{while(p.b.length<HB){const c=draw('B');if(!c)break;p.b.push(c)}while(p.o.length<HO){const c=draw('O');if(!c)break;p.o.push(c)}});
+  G.rnd++;G.ph='pick';G.vic=-1;G.black='';G.plays=[];G.shown=0;G.duel=false;G.votes={};G.win=-1;G.lose=-1;G.pen='';
+  lg('Runde '+G.rnd+': '+nm(G.boss)+' teilt aus')}
+const owes=i=>G.ph==='lay'&&(G.duel?(i===G.boss||i===G.vic):i!==G.vic)&&!G.plays.some(x=>x.p===i);
+const voter=i=>G.ph==='vote'&&i!==G.boss&&i!==G.vic&&G.votes[i]===undefined;
+/* Wer muss gerade handeln? Alles andere (Anzeige, Bots) leitet sich hiervon ab. */
+function actors(){return G.pl.map((_,i)=>i).filter(i=>G.ph==='pick'?i===G.boss:G.ph==='react'||G.ph==='judge'?i===G.vic:owes(i)||voter(i))}
+function award(k){ // k = Index in plays
+  const w=G.plays[k].p;G.win=k;G.pl[w].score++;
+  lg(nm(w)+' trifft am härtesten und bekommt den Punkt');
+  if(G.duel){G.lose=w===G.boss?G.vic:G.boss;G.pen=draw('W');G.disW.push(G.pen);lg(nm(G.lose)+' verliert das Duell und zieht eine Strafkarte')}
+  G.disB.push(G.black);G.plays.forEach(x=>{if(!x.own)G.disO.push(x.c)});
+  G.ph=G.pl[w].score>=G.goal?'over':'end';if(G.ph==='over')lg(nm(w)+' gewinnt das Spiel!')}
+function act(i,m){
+  const p=G.pl[i];if(!p||!m)return;
+  if(m.t==='emo'){if(EMOS.includes(m.e)){p.emo=m.e;clearTimeout(p.et);p.et=setTimeout(()=>{p.emo='';bcast()},4000)}return}
+  if(i===0){
+    if(G.ph==='lobby'){
+      if(m.t==='addbot')addBot();
+      else if(m.t==='rmbot'){const k=G.pl.map(q=>q.bot).lastIndexOf(true);if(k>0)G.pl.splice(k,1)}
+      else if(m.t==='goal'&&GOALS.includes(m.g))G.goal=m.g;
+      else if(m.t==='free'&&Object.hasOwn(FREE,m.f))G.free=+m.f;
+      else if(m.t==='start'&&n()>=MIN)startGame();
+      return}
+    if(m.t==='next'&&G.ph==='end'){G.boss=G.vic;startRound();return}
+    if(m.t==='again'&&G.ph==='over'){startGame();return}
+    if(m.t==='lobby'&&G.ph==='over'){G.pl=G.pl.filter(q=>!q.gone);G.ph='lobby';return}}
+  if(G.ph==='lobby'||!actors().includes(i))return;
+  if(G.ph==='pick'&&m.t==='pick'){
+    if(!Number.isInteger(m.b)||!p.b[m.b]||!Number.isInteger(m.p)||!G.pl[m.p]||m.p===i)return;
+    G.black=p.b.splice(m.b,1)[0];G.vic=m.p;lg(nm(i)+' nimmt sich '+nm(m.p)+' vor');
+    G.ph=G.pl[m.p].duel?'react':'lay'}
+  else if(G.ph==='react'){
+    if(m.t==='take')G.ph='lay';
+    else if(m.t==='duel'){p.duel=false;G.duel=true;G.ph='lay';lg(p.name+' schlägt zurück: Duell gegen '+nm(G.boss)+'!')}}
+  else if(G.ph==='lay'&&m.t==='lay'){
+    if(typeof m.txt==='string'){ // Blankokarte
+      const c=m.txt.replace(/\s+/g,' ').trim().slice(0,FMAX);if(!c||p.free<1)return;
+      if(p.free<99)p.free--;G.plays.push({p:i,c,own:true})}
+    else{if(!Number.isInteger(m.o)||!p.o[m.o])return;
+      G.plays.push({p:i,c:p.o.splice(m.o,1)[0]})}
+    if(!G.pl.some((_,j)=>owes(j))){shuffle(G.plays);G.shown=0;G.ph='read'}}
+  else if(G.ph==='judge'&&m.t==='judge'){if(Number.isInteger(m.k)&&G.plays[m.k])award(m.k)}
+  else if(G.ph==='vote'&&m.t==='vote'){
+    if(!Number.isInteger(m.k)||!G.plays[m.k])return;G.votes[i]=m.k;
+    if(!G.pl.some((_,j)=>voter(j))){const c=[0,0];Object.values(G.votes).forEach(k=>c[k]++);
+      if(c[0]===c[1])lg('Gleichstand: Die Münze entscheidet');
+      award(c[0]===c[1]?rnd(2):c[0]>c[1]?0:1)}}
+}
+function addBot(){if(n()>=MAX)return;const free=BOTN.filter(x=>!G.pl.some(p=>p.name==='🤖 '+x));G.pl.push(mkPl('🤖 '+pick(free),null,true))}
+function autoStep(){
+  if(G.ph==='read'){if(G.shown<G.plays.length)G.shown++;else G.ph=G.duel?'vote':'judge';return}
+  const i=actors().find(isAuto);if(i===undefined)return;const p=G.pl[i];
+  if(G.ph==='pick')act(i,{t:'pick',b:rnd(p.b.length),p:pick(G.pl.map((_,j)=>j).filter(j=>j!==i))});
+  else if(G.ph==='react')act(i,{t:p.bot&&Math.random()<.2?'duel':'take'});
+  else if(G.ph==='lay')act(i,{t:'lay',o:rnd(p.o.length)});
+  else if(G.ph==='judge')act(i,{t:'judge',k:rnd(G.plays.length)});
+  else if(G.ph==='vote')act(i,{t:'vote',k:rnd(2)})}
+function schedule(){
+  if(timer||!G||['lobby','end','over'].includes(G.ph))return;
+  if(G.ph!=='read'&&!actors().some(isAuto))return;
+  timer=setTimeout(()=>{timer=null;autoStep();bcast()},G.ph==='read'?(G.shown?2600:900):G.ph==='lay'?900:2000)}
+function mkView(i){const p=G.pl[i],open=G.ph==='end'||G.ph==='over',seen=['read','judge','vote','end','over'].includes(G.ph);
+  return{ph:G.ph,me:i,code,goal:G.goal,free:G.ph==='lobby'?G.free:p.free,rnd:G.rnd,b:p.b,o:p.o,boss:G.boss,vic:G.vic,black:G.black,duel:G.duel,todo:G.ph==='lobby'?[]:actors(),
+  cnt:G.plays.length,plays:seen?G.plays.map((x,k)=>k<G.shown||open?{c:x.c,to:G.duel?(x.p===G.boss?G.vic:G.boss):G.vic,p:open||G.duel?x.p:-1,own:open&&!!x.own}:null):[],
+  win:G.win,lose:G.lose,pen:G.pen,log:G.log,pl:G.pl.map(q=>({name:q.name,score:q.score,gone:q.gone,bot:q.bot,emo:q.emo}))}}
+function bcast(){if(!G)return;G.pl.forEach((p,i)=>{const v=mkView(i);if(i===0){view=v;render()}else if(p.conn&&p.conn.open)p.conn.send({t:'st',v})});schedule()}
+
+/* ---------- Netzwerk ---------- */
+const PRE='hartertobak-';
+function readName(){myName=$('#name').value.trim().slice(0,16)||'Spieler';store('htName',myName)}
+function hostStart(){
+  readName();store('htOwn',$('#own').value);role='host';
+  code=Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[rnd(24)]).join('');
+  if(peer)peer.destroy();const me=peer=new Peer(PRE+code);
+  me.on('error',e=>{if(e.type==='unavailable-id'&&!G)hostStart();else if(e.type!=='peer-unavailable')toast('Fehler: '+e.type)});
+  me.on('open',()=>{if(!G)hostInit();bcast()});
+  me.on('disconnected',()=>{if(!me.destroyed)try{me.reconnect()}catch(e){}});
+  me.on('connection',c=>{c.on('data',d=>onMsg(c,d));c.on('close',()=>onGone(c))})}
+function onMsg(c,d){
+  if(!G||!d||typeof d!=='object')return;
+  if(d.t==='join'){
+    if(G.pl.some(p=>p.conn===c))return;
+    const nme=String(d.name||'Spieler').slice(0,16);
+    if(G.ph==='lobby'){
+      if(n()>=MAX){c.send({t:'err',m:'Das Spiel ist voll (max. '+MAX+').'});return}
+      let name=nme,k=2;while(G.pl.some(p=>p.name===name))name=nme+' ('+k++ +')';
+      G.pl.push(mkPl(name,c,false));c.send({t:'name',name})}
+    else{const p=G.pl.find(p=>p.gone&&p.name===nme);
+      if(!p){c.send({t:'err',m:'Das Spiel läuft bereits. Zum Wiedereinstieg denselben Namen nutzen.'});return}
+      p.conn=c;p.gone=false;lg(p.name+' ist zurück')}
+    bcast();return}
+  const i=G.pl.findIndex(p=>p.conn===c);if(i<0)return;act(i,d);bcast()}
+function onGone(c){if(!G)return;const i=G.pl.findIndex(p=>p.conn===c);if(i<0)return;
+  if(G.ph==='lobby')G.pl.splice(i,1);else{G.pl[i].gone=true;G.pl[i].conn=null;lg(nm(i)+' ist weg, der Computer übernimmt')}bcast()}
+function joinStart(){
+  code=$('#code').value.toUpperCase().trim();if(code.length!==4){toast('Bitte den 4-stelligen Code eingeben.');return}
+  readName();role='client';if(peer)peer.destroy();const me=peer=new Peer();let tries=0;toast('Verbinde …');
+  const wire=()=>{const c=conn=me.connect(PRE+code,{reliable:true});
+    c.on('open',()=>c.send({t:'join',name:myName}));
+    c.on('data',d=>{if(d.t==='st'){view=d.v;render()}else if(d.t==='name')myName=d.name;else if(d.t==='err')toast(d.m)});
+    c.on('close',()=>{if(c!==conn)return;toast('Verbindung verloren. Mit demselben Namen kannst du wieder beitreten.');view=null;render()})};
+  me.on('error',e=>{if(e.type==='peer-unavailable'&&tries++<4)setTimeout(wire,1500);
+    else toast(e.type==='peer-unavailable'?'Kein Spiel mit diesem Code gefunden. Der Host muss die Seite geöffnet lassen.':'Fehler: '+e.type)});
+  let first=true;me.on('open',()=>{if(first){first=false;wire()}})}
+const send=m=>{if(role==='host'){act(0,m);bcast()}else if(conn&&conn.open)conn.send(m);else toast('Keine Verbindung zum Host.')};
+
+/* ---------- Oberfläche ---------- */
+const plain=(b,to,c)=>b.split('{N}').join(to).split('___').join(c);
+const fill=(b,to,c)=>esc(b).split('{N}').join(esc(to)).split('___').join(c?`<mark>${esc(c)}</mark>`:'<mark>&nbsp;…&nbsp;</mark>');
+function say(t){if(!speak||!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';speechSynthesis.speak(u)}
+function togSpeak(){speak=!speak;store('htSpeak',speak?'1':'0');if(!speak&&window.speechSynthesis)speechSynthesis.cancel();render()}
+function setB(i){selB=i;render()}function setP(i){selP=i;render()}function setO(i){selO=i;render()}
+function goPick(){const b=selB,p=selP;selB=selP=-1;send({t:'pick',b,p})}
+const layOk=()=>selO>=0||(selO===-2&&!!freeTxt.trim());
+function goLay(){if(!layOk())return;const o=selO,txt=freeTxt;selO=-1;freeTxt='';const a=document.activeElement;if(a&&a.blur)a.blur();send(o===-2?{t:'lay',txt}:{t:'lay',o})}
+function setFree(){selO=-2;render();const e=$('#free');if(e){e.focus();e.scrollIntoView({block:'center'})}}
+function typeFree(t){freeTxt=t;const v=view,to=v.duel&&v.vic===v.me?v.boss:v.vic;
+  $('#prev').innerHTML=fill(v.black,v.pl[to].name,t.trim());$('#layb').disabled=!layOk()}
+function share(){const url=location.href.split('#')[0]+'#'+view.code;
+  if(navigator.share)navigator.share({title:'Harter Tobak',url}).catch(()=>{});
+  else if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>toast('Link kopiert'),()=>toast(url));else toast(url)}
+const emoBar=()=>`<div class="emos" aria-label="Reaktionen">${EMOS.map(e=>`<button onclick="send({t:'emo',e:'${e}'})" aria-label="Mit ${e} reagieren">${e}</button>`).join('')}</div>`;
+const RULES=`<details><summary>Regeln</summary>
+<p>3 bis 8 Spieler, Bots zählen mit. Jeder hat 3 schwarze Lückentexte und 5 orange Lückenfüller.</p>
+<p>Der Austeiler wählt ein Opfer und einen Lückentext. Alle außer dem Opfer legen verdeckt einen Lückenfüller. Danach wird vorgelesen, und das Opfer wählt den härtesten Spruch. Dessen Besitzer bekommt einen Punkt, das Opfer teilt als Nächstes aus.</p>
+<p>Blankokarte: Statt eines Lückenfüllers kannst du dir selbst etwas ausdenken. Wie oft das geht, stellt der Host in der Lobby ein.</p>
+<p>Duell: Einmal pro Spiel darf das Opfer zurückschlagen. Dann legen nur Austeiler und Opfer, und die anderen stimmen ab. Wer verliert, zieht eine weiße Strafkarte.</p>
+<p>Wer zuerst die Zielpunktzahl erreicht, gewinnt. Ab 16 und nur für Leute, die auch einstecken können.</p></details>`;
+function render(){
+  const A=$('#app'),v=view;
+  // Beim Tippen auf der Blankokarte nicht neu zeichnen, sonst klappt die Handytastatur zu
+  const ae=document.activeElement;if(ae&&ae.id==='free'&&selO===-2&&v&&v.ph==='lay'&&v.todo.includes(v.me))return;
+  if(!v){document.title='Harter Tobak Online';
+    A.innerHTML=`<h1>Harter Tobak</h1><div class="box"><label for="name">Dein Name</label><input id="name" maxlength="16" value="${esc(myName)}" placeholder="Name">
+    <div class="row" style="margin-top:14px"><button onclick="hostStart()">Neues Spiel eröffnen</button></div></div>
+    <div class="box"><label for="code">Du hast einen Code bekommen?</label><div class="row"><input id="code" maxlength="4" placeholder="CODE" style="text-transform:uppercase;width:120px" value="${esc(code||(location.hash||'').slice(1,5))}"><button onclick="joinStart()">Beitreten</button></div></div>
+    <div class="box"><details><summary>Eigene Karten hinzufügen</summary><p class="small">Eine Karte pro Zeile. Zeilen mit ___ werden Lückentexte, alle anderen Lückenfüller. {N} wird zum Namen des Opfers. Gilt für Spiele, die du eröffnest.</p>
+    <textarea id="own" aria-label="Eigene Karten" placeholder="{N}, du bist wie ___.&#10;eine kaputte Luftmatratze">${esc(store('htOwn'))}</textarea></details></div>
+    <div class="box">${RULES}</div>`;return}
+  const P=i=>esc(v.pl[i].name),host=v.me===0,ph=v.ph;
+  if(ph==='lobby'){const c=v.pl.length;
+    A.innerHTML=`<h1>Harter Tobak</h1><div class="box"><p>Code zum Beitreten: <b class="code inline">${esc(v.code)}</b></p>
+    <div class="row"><button class="sec" onclick="share()">Link teilen</button></div>
+    <p>Spieler (${c}/${MAX})</p><div class="opps">${v.pl.map((p,i)=>`<div class="opp">${esc(p.name)}${i===v.me?' (du)':''}${p.emo?`<span class="emo">${p.emo}</span>`:''}</div>`).join('')}</div>
+    <p>Gespielt wird bis ${host?`<select aria-label="Zielpunktzahl" style="width:auto" onchange="send({t:'goal',g:+this.value})">${GOALS.map(g=>`<option ${g===v.goal?'selected':''}>${g}</option>`).join('')}</select>`:`<b>${v.goal}</b>`} Punkte.</p>
+    <p>Blankokarte: ${host?`<select aria-label="Blankokarte" style="width:auto" onchange="send({t:'free',f:this.value})">${Object.keys(FREE).map(k=>`<option value="${k}" ${+k===v.free?'selected':''}>${FREE[k]}</option>`).join('')}</select>`:`<b>${FREE[v.free]}</b>`}</p>
+    ${host?`<div class="row"><button class="sec" onclick="send({t:'addbot'})" ${c>=MAX?'disabled':''}>+ Bot</button><button class="sec" onclick="send({t:'rmbot'})" ${v.pl.some(p=>p.bot)?'':'disabled'}>− Bot</button><button onclick="send({t:'start'})" ${c<MIN?'disabled':''}>Spiel starten</button></div>${c<MIN?`<p class="small">Mindestens ${MIN} Spieler. Füll mit Bots auf, wenn ihr zu wenige seid.</p>`:''}`:'<p class="log">Warte auf den Host …</p>'}</div>${emoBar()}<div class="box">${RULES}</div>`;return}
+  const mine=v.todo.includes(v.me),done=ph==='end'||ph==='over',vic=v.vic===v.me,boss=v.boss===v.me;
+  if(!(mine&&ph==='pick'))selB=selP=-1;if(!(mine&&ph==='lay')){selO=-1;freeTxt=''}
+  if(mine&&!wasMine&&navigator.vibrate)try{navigator.vibrate(200)}catch(e){}
+  wasMine=mine;document.title=mine?'▶ Du bist dran! – Harter Tobak':'Harter Tobak Online';
+  const waitFor=v.todo.map(P).join(', '),foe=v.duel?(vic?v.boss:v.vic):v.vic;
+  let st='',body='';
+  const big=(to,c)=>`<div class="kb big" id="prev">${fill(v.black,v.pl[to].name,c)}</div>`;
+  if(ph==='pick'){
+    if(mine){st='Wähle einen Lückentext und dein Opfer.';
+      body=`<h3>Lückentext</h3><div class="grid wide">${v.b.map((b,i)=>`<button class="kb ${selB===i?'sel':''}" aria-pressed="${selB===i}" onclick="setB(${i})">${fill(b,selP>=0?v.pl[selP].name:'Opfer')}</button>`).join('')}</div>
+      <h3>Opfer</h3><div class="opps">${v.pl.map((p,i)=>i===v.me?'':`<button class="opp ${selP===i?'sel':''}" aria-pressed="${selP===i}" onclick="setP(${i})">${esc(p.name)}</button>`).join('')}</div>
+      <p><button onclick="goPick()" ${selB<0||selP<0?'disabled':''}>Los geht’s</button></p>`}
+    else st=`${P(v.boss)} sucht sich ein Opfer …`}
+  else if(ph==='react'){
+    body=big(v.vic);
+    if(mine){st=`${P(v.boss)} hat es auf dich abgesehen!`;body+=`<div class="row" style="justify-content:center"><button onclick="send({t:'take'})">Einstecken</button><button class="danger" onclick="send({t:'duel'})">Duell!</button></div><p class="small" style="text-align:center">Ein Duell hast du nur einmal pro Spiel. Wer verliert, zieht eine Strafkarte.</p>`}
+    else st=`${P(v.vic)} überlegt: einstecken oder Duell?`}
+  else if(ph==='lay'){
+    body=big(foe,mine?(selO>=0?v.o[selO]:selO===-2?freeTxt.trim():''):'');
+    if(mine){st=v.duel?`Duell! Lege deinen härtesten Spruch gegen ${P(foe)}.`:`Fülle die Lücke, um ${P(v.vic)} zu treffen.`;
+      if(selO===-2)body+=`<label for="free">Deine eigene Karte (max. ${FMAX} Zeichen)</label><input id="free" type="text" maxlength="${FMAX}" autocomplete="off" enterkeyhint="done" placeholder="Was passt in die Lücke?" value="${esc(freeTxt)}" oninput="typeFree(this.value)" onkeydown="if(event.key==='Enter')goLay()">`;
+      body+=`<p style="text-align:center"><button id="layb" onclick="goLay()" ${layOk()?'':'disabled'}>Karte legen</button></p>`}
+    else st=(vic&&!v.duel?'Du bist das Opfer. Gleich kommt es dicke. ':'')+`Es fehlt noch: ${waitFor}`}
+  else{
+    st=ph==='read'?'Es wird vorgelesen …':ph==='judge'?(mine?'Welcher Spruch trifft dich am härtesten?':`${P(v.vic)} wählt den härtesten Spruch …`)
+      :ph==='vote'?(mine?'Wer hat das Duell gewonnen? Stimm ab.':`Abstimmung läuft. Es fehlt noch: ${waitFor}`)
+      :`${P(v.plays[v.win].p)} ${ph==='over'?'gewinnt das Spiel!':'bekommt den Punkt.'}`;
+    const list=`<div class="grid wide">${v.plays.map((x,k)=>{if(!x)return '<div class="kb hid">?</div>';
+      const t=fill(v.black,v.pl[x.to].name,x.c)+(x.p>=0?`<span class="by">von ${P(x.p)}${x.own?' · ✏️ selbst ausgedacht':''}</span>`:'');
+      return mine?`<button class="kb" onclick="send({t:'${ph}',k:${k}})">${t}</button>`:`<div class="kb ${v.win===k?'win':''}">${t}</div>`}).join('')}</div>`;
+    if(done){
+      body=`<p style="text-align:center;font-size:1.3rem">${ph==='over'?'🏆':'🔥'} ${st}</p>${v.pen?`<div class="kw" style="margin:12px 0"><b>Strafkarte für ${P(v.lose)}:</b><br>${esc(v.pen)}</div>`:''}
+      <div class="row" style="justify-content:center">${host?(ph==='over'?`<button onclick="send({t:'again'})">Nochmal spielen</button><button class="sec" onclick="send({t:'lobby'})">Zur Lobby</button>`:`<button onclick="send({t:'next'})">Nächste Runde</button>`):'<span class="log">Warte auf den Host …</span>'}</div>${list}`}
+    else body=list}
+  if(ph==='read'||ph==='judge'||ph==='vote'){const k=v.plays.filter(Boolean).length,key=v.rnd+':'+k;
+    if(k&&key!==spoken){spoken=key;const x=v.plays[k-1];say(plain(v.black,v.pl[x.to].name,x.c))}}
+  const showO=ph==='lay'&&mine;
+  A.innerHTML=`<div class="bar"><b class="gametitle">Harter Tobak</b><span class="log">Code ${esc(v.code)} · bis ${v.goal} Punkte</span></div>
+  <div class="opps" style="margin-top:12px">${v.pl.map((p,i)=>`<div class="opp ${v.todo.includes(i)?'cur':''} ${i===v.vic?'vic':''}"><b>${esc(p.name)}</b>${i===v.me?' (du)':''}${p.gone?' (weg)':''}<small>${p.score} Punkt${p.score===1?'':'e'}${i===v.boss?' · Austeiler':i===v.vic?' · Opfer':''}</small>${p.emo?`<span class="emo">${p.emo}</span>`:''}</div>`).join('')}</div>
+  ${done?'':`<div class="turnbar ${mine?'':'wait'}" role="status">${mine?`<b>▶ DU BIST DRAN!</b><br>${st}`:st}</div>`}
+  ${body}
+  ${v.o.length&&!done?`<h3>Deine Lückenfüller</h3><div class="grid">${v.o.map((o,i)=>showO?`<button class="ko ${selO===i?'sel':''}" aria-pressed="${selO===i}" onclick="setO(${i})">${esc(o)}</button>`:`<div class="ko" style="opacity:.6">${esc(o)}</div>`).join('')}${showO&&v.free>0?`<button class="ko blank ${selO===-2?'sel':''}" aria-pressed="${selO===-2}" onclick="setFree()">✏️ Eigene Idee${v.free<99?`<br><small>noch ${v.free}-mal</small>`:''}</button>`:''}</div>`:''}
+  ${emoBar()}
+  <div class="row" style="justify-content:center"><button class="sec" aria-pressed="${speak}" onclick="togSpeak()">${speak?'🔊 Vorlesen an':'🔇 Vorlesen aus'}</button></div>
+  <div class="box log">${v.log.map(l=>`<div>${esc(l)}</div>`).join('')}</div>`;
+}
+render();
+</script></body></html>
